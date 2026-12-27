@@ -1,0 +1,87 @@
+name: Deploy cPanel (Manual)
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-cpanel-cm1
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP & Quality Gate
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_sqlite, pdo_mysql, mbstring, dom, fileinfo, curl, gd
+
+      - name: Run production build check
+        run: bash scripts/build.sh
+
+      - name: Install lftp
+        run: sudo apt-get update && sudo apt-get install -y lftp
+
+      - name: Deploy via SFTP/FTP (preservando .env, uploads e sessions)
+        env:
+          SFTP_HOST: ${{ secrets.SFTP_HOST }}
+          SFTP_PORT: ${{ secrets.SFTP_PORT }}
+          SFTP_USERNAME: ${{ secrets.SFTP_USERNAME }}
+          SFTP_PASSWORD: ${{ secrets.SFTP_PASSWORD }}
+          DEPLOY_PROTOCOL: ${{ secrets.DEPLOY_PROTOCOL }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          SFTP_REMOTE_DIR: ${{ secrets.SFTP_REMOTE_DIR }}
+        run: |
+          if [ -z "$SFTP_HOST" ] || [ -z "$SFTP_USERNAME" ] || [ -z "$SFTP_PASSWORD" ]; then
+            echo "Configure os secrets SFTP_HOST, SFTP_USERNAME e SFTP_PASSWORD nas configurações do repositório."
+            exit 1
+          fi
+
+          if [ -z "$SFTP_REMOTE_DIR" ]; then
+            SFTP_REMOTE_DIR="/home2/${SFTP_USERNAME}/public_html/cm1"
+          fi
+
+          deploy_with_protocol() {
+            protocol="$1"
+            port="$2"
+            echo "Executando deploy em ${protocol}://${SFTP_HOST}:${port} -> ${SFTP_REMOTE_DIR}"
+            lftp -u "$SFTP_USERNAME","$SFTP_PASSWORD" "${protocol}://${SFTP_HOST}:${port}" -e "
+              set cmd:fail-exit yes;
+              set net:timeout 25;
+              set net:max-retries 2;
+              set sftp:auto-confirm yes;
+              set ssl:verify-certificate no;
+              set ftp:ssl-allow no;
+              set mirror:overwrite true;
+              mirror -R --delete --parallel=3 --verbose \
+                --exclude ^\.git/ \
+                --exclude ^\.github/ \
+                --exclude ^\.gitignore$ \
+                --exclude ^\.env$ \
+                --exclude ^\.env\. \
+                --exclude ^error_log$ \
+                --exclude ^php-error\.log$ \
+                --exclude ^Public/uploads/ \
+                --exclude ^sessions/ \
+                . '${SFTP_REMOTE_DIR}';
+              bye
+            "
+          }
+
+          protocol="$(echo "${DEPLOY_PROTOCOL:-sftp}" | tr '[:upper:]' '[:lower:]')"
+          port="${DEPLOY_PORT:-${SFTP_PORT:-22}}"
+          if [ "$protocol" = "ftp" ] && [ -z "${DEPLOY_PORT:-}${SFTP_PORT:-}" ]; then
+            port=21
+          fi
+
+          deploy_with_protocol "$protocol" "$port"
+
+      - name: Run post-deploy smoke test
+        run: bash scripts/smoke-test.sh "https://devsolutio.com.br/cm1"
