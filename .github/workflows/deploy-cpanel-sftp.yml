@@ -70,6 +70,10 @@ jobs:
                 --exclude ^php-error\.log$ \
                 --exclude ^Public/uploads/ \
                 --exclude ^sessions/ \
+                --exclude ^storage/downloads/ \
+                --exclude ^storage/logs/ \
+                --exclude ^storage/database\.sqlite$ \
+                --exclude ^storage/\.schema_ \
                 . '${SFTP_REMOTE_DIR}';
               bye
             "
@@ -84,4 +88,4 @@ jobs:
           deploy_with_protocol "$protocol" "$port"
 
       - name: Run post-deploy smoke test
-        run: bash scripts/smoke-test.sh "https://devsolutio.com.br/cm1"
+        run: bash scripts/smoke-test.sh "https://cristiammatos.teo.br"
