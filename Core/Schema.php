@@ -533,8 +533,12 @@ class Schema
             try {
                 $checkStmt->execute([':tbl' => $item['table'], ':idx' => $item['unique']]);
                 $hasUnique = (int) $checkStmt->fetchColumn() > 0;
+                $checkStmt->closeCursor();
+
                 $checkStmt->execute([':tbl' => $item['table'], ':idx' => $item['index']]);
                 $hasRedundant = (int) $checkStmt->fetchColumn() > 0;
+                $checkStmt->closeCursor();
+
                 if ($hasUnique && $hasRedundant) {
                     $pdo->exec("ALTER TABLE `{$item['table']}` DROP INDEX `{$item['index']}`");
                 }
@@ -550,7 +554,12 @@ class Schema
         }
 
         try {
-            $pdo->exec('ANALYZE TABLE `users`, `articles`, `pages`, `settings`, `downloads`, `banners`, `announcements`, `audit_logs`');
+            // ANALYZE TABLE retorna linhas no MariaDB/MySQL; consumir o cursor evita erro PDO 2014
+            $analyzeStmt = $pdo->query('ANALYZE TABLE `users`, `articles`, `pages`, `settings`, `downloads`, `banners`, `announcements`, `audit_logs`');
+            if ($analyzeStmt !== false) {
+                $analyzeStmt->fetchAll();
+                $analyzeStmt->closeCursor();
+            }
         } catch (Throwable $e) {
             // Não bloqueia boot se ANALYZE não for permitido
         }

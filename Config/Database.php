@@ -154,7 +154,11 @@ class Database
         string $charset
     ): PDO {
         $dsn = sprintf('mysql:host=%s;port=%s;dbname=%s;charset=%s', $host, $port, $name, $charset);
-        return new PDO($dsn, $user, $pass, $this->pdoOptions());
+        $options = $this->pdoOptions();
+        if (defined('PDO::MYSQL_ATTR_USE_BUFFERED_QUERY')) {
+            $options[PDO::MYSQL_ATTR_USE_BUFFERED_QUERY] = true;
+        }
+        return new PDO($dsn, $user, $pass, $options);
     }
 
     private function connectSqlite(string $path): void
