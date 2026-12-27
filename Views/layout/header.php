@@ -105,6 +105,11 @@ $currentPageSlug = trim((string) ($_GET['slug'] ?? ''));
                         <i data-theme-icon="sun" class="fa-solid fa-sun hidden text-amber-400" aria-hidden="true"></i>
                         <span data-theme-label class="hidden lg:inline">Escuro</span>
                     </button>
+                    <a href="<?= url('admin') ?>" class="app-btn-secondary px-3.5 py-2 rounded-md text-sm font-medium inline-flex items-center gap-1.5" title="Acessar Área Administrativa" aria-label="Área Administrativa">
+                        <i class="fa-solid fa-lock text-xs" aria-hidden="true"></i>
+                        <span class="hidden xl:inline">Área Administrativa</span>
+                        <span class="xl:hidden">Admin</span>
+                    </a>
                     <?php if (!empty(trim($clientAreaText ?? ''))): ?>
                         <a href="<?= e($clientAreaLink) ?>" target="_blank" rel="noopener noreferrer" class="app-btn-primary px-5 py-2.5 rounded-md font-medium shadow-sm flex items-center gap-2">
                             <i class="fa-solid fa-user" aria-hidden="true"></i> <?= e($clientAreaText) ?>
@@ -143,8 +148,11 @@ $currentPageSlug = trim((string) ($_GET['slug'] ?? ''));
                         <?php endforeach; ?>
                     </div>
                 <?php endif; ?>
+                <a href="<?= url('admin') ?>" class="block mt-2 px-3 py-2.5 text-center rounded-md text-base font-medium app-btn-secondary">
+                    <i class="fa-solid fa-lock mr-2" aria-hidden="true"></i> Área Administrativa
+                </a>
                 <?php if (!empty(trim($clientAreaText ?? ''))): ?>
-                    <a href="<?= e($clientAreaLink) ?>" target="_blank" rel="noopener noreferrer" class="block mt-3 px-3 py-2.5 text-center rounded-md text-base font-medium app-btn-primary">
+                    <a href="<?= e($clientAreaLink) ?>" target="_blank" rel="noopener noreferrer" class="block mt-2 px-3 py-2.5 text-center rounded-md text-base font-medium app-btn-primary">
                         <i class="fa-solid fa-user mr-2" aria-hidden="true"></i> <?= e($clientAreaText) ?>
                     </a>
                 <?php endif; ?>

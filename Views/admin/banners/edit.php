@@ -16,10 +16,11 @@ require dirname(__DIR__) . '/partials/header.php';
     <div class="mb-6">
         <label class="block text-sm font-medium text-gray-700 mb-2">Imagem atual</label>
         <?php if (!empty($banner['image_path'])): ?>
-            <img src="<?= asset($banner['image_path']) ?>" alt="" class="w-full max-w-lg rounded border mb-3">
+            <img src="<?= asset($banner['image_path']) ?>" alt="" class="w-full max-w-lg max-h-52 object-contain bg-slate-900 rounded border mb-3">
         <?php endif; ?>
         <label for="banner_image" class="block text-sm font-medium text-gray-700 mb-2">Substituir imagem (opcional)</label>
         <input type="file" name="banner_image" id="banner_image" accept="image/jpeg,image/png,image/webp" class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100">
+        <p class="text-xs text-gray-500 mt-1">A imagem é salva inteira sem cortes para manter todos os textos visíveis no carrossel.</p>
     </div>
     <div class="mb-6">
         <label for="title" class="block text-sm font-medium text-gray-700 mb-2">Texto / título</label>

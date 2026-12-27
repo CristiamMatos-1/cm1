@@ -6,21 +6,25 @@ $bannerCount = count($banners);
 ?>
 <?php if ($bannerCount > 0): ?>
 <section id="home-banners" class="relative bg-slate-950 overflow-hidden" aria-roledescription="carrossel" aria-label="Banners em destaque">
-    <div class="relative aspect-[16/7] md:aspect-[21/7] max-h-[520px] w-full">
+    <div class="relative w-full aspect-[16/9] sm:aspect-[16/7] lg:aspect-[20/7] max-h-[520px] bg-slate-950">
         <?php foreach ($banners as $index => $banner): ?>
             <?php
                 $title = trim((string) ($banner['title'] ?? ''));
                 $link = trim((string) ($banner['link_url'] ?? ''));
                 $isExternal = preg_match('~^https?://~i', $link) === 1;
+                $bannerSrc = asset($banner['image_path']);
             ?>
-            <div class="banner-slide absolute inset-0 <?= $index === 0 ? '' : 'hidden' ?>" data-slide="<?= (int) $index ?>">
+            <div class="banner-slide absolute inset-0 overflow-hidden <?= $index === 0 ? '' : 'hidden' ?>" data-slide="<?= (int) $index ?>">
                 <?php if ($link !== ''): ?>
-                    <a href="<?= e($link) ?>" class="block h-full w-full" <?= $isExternal ? 'target="_blank" rel="noopener noreferrer"' : '' ?>>
+                    <a href="<?= e($link) ?>" class="relative block h-full w-full" <?= $isExternal ? 'target="_blank" rel="noopener noreferrer"' : '' ?>>
                 <?php endif; ?>
-                    <img src="<?= asset($banner['image_path']) ?>" alt="<?= e($title !== '' ? $title : 'Banner em destaque') ?>" <?= $index > 0 ? 'loading="lazy"' : 'fetchpriority="high"' ?> decoding="async" class="h-full w-full object-cover">
+                    <!-- Fundo ambiente desfocado para manter todos os banners no mesmo padrão visual sem cortar bordas -->
+                    <img src="<?= $bannerSrc ?>" alt="" aria-hidden="true" <?= $index > 0 ? 'loading="lazy"' : '' ?> decoding="async" class="absolute inset-0 h-full w-full object-cover scale-110 blur-2xl opacity-45 pointer-events-none select-none">
+                    <!-- Imagem principal 100% visível (object-contain) preservando todos os textos escritos no banner -->
+                    <img src="<?= $bannerSrc ?>" alt="<?= e($title !== '' ? $title : 'Banner em destaque') ?>" <?= $index > 0 ? 'loading="lazy"' : 'fetchpriority="high"' ?> decoding="async" class="relative z-[1] h-full w-full object-contain object-center">
                     <?php if ($title !== ''): ?>
-                        <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent p-6 md:p-10">
-                            <p class="text-white text-xl md:text-3xl font-bold max-w-3xl"><?= e($title) ?></p>
+                        <div class="absolute inset-x-0 bottom-0 z-[2] bg-gradient-to-t from-black/80 via-black/45 to-transparent px-6 py-4 md:px-10 md:py-6">
+                            <p class="text-white text-lg md:text-2xl font-bold max-w-4xl drop-shadow"><?= e($title) ?></p>
                         </div>
                     <?php endif; ?>
                 <?php if ($link !== ''): ?>
@@ -30,15 +34,15 @@ $bannerCount = count($banners);
         <?php endforeach; ?>
     </div>
     <?php if ($bannerCount > 1): ?>
-        <button type="button" data-prev class="absolute left-3 top-1/2 -translate-y-1/2 bg-black/50 hover:bg-black/75 text-white w-10 h-10 rounded-full transition" aria-label="Banner anterior">
+        <button type="button" data-prev class="absolute left-3 top-1/2 -translate-y-1/2 z-10 bg-black/55 hover:bg-black/80 text-white w-10 h-10 rounded-full transition shadow-md" aria-label="Banner anterior">
             <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
         </button>
-        <button type="button" data-next class="absolute right-3 top-1/2 -translate-y-1/2 bg-black/50 hover:bg-black/75 text-white w-10 h-10 rounded-full transition" aria-label="Próximo banner">
+        <button type="button" data-next class="absolute right-3 top-1/2 -translate-y-1/2 z-10 bg-black/55 hover:bg-black/80 text-white w-10 h-10 rounded-full transition shadow-md" aria-label="Próximo banner">
             <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
         </button>
-        <div class="absolute bottom-3 left-0 right-0 flex justify-center gap-2">
+        <div class="absolute bottom-3 left-0 right-0 z-10 flex justify-center gap-2">
             <?php for ($i = 0; $i < $bannerCount; $i++): ?>
-                <button type="button" data-dot="<?= $i ?>" class="w-2.5 h-2.5 rounded-full <?= $i === 0 ? 'bg-white' : 'bg-white/40' ?>" aria-label="Ir para o banner <?= $i + 1 ?>"></button>
+                <button type="button" data-dot="<?= $i ?>" class="w-2.5 h-2.5 rounded-full shadow <?= $i === 0 ? 'bg-white' : 'bg-white/40' ?>" aria-label="Ir para o banner <?= $i + 1 ?>"></button>
             <?php endfor; ?>
         </div>
     <?php endif; ?>

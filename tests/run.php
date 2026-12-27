@@ -157,6 +157,13 @@ assertTrue(str_contains($publicHeader, 'data-theme-toggle'), 'Header público po
 assertTrue(str_contains($adminHeader, 'data-theme-toggle'), 'Header administrativo possui toggle de tema');
 assertTrue(str_contains($loginView, 'data-theme-toggle'), 'Tela de login possui toggle de tema');
 assertTrue(str_contains($publicFooter, 'app-modal-panel'), 'Modais de LGPD e Avisos usam tokens semânticos de tema');
+assertTrue(str_contains($publicHeader, "url('admin')") && str_contains($publicHeader, 'Área Administrativa'), 'Header público possui link de acesso à Área Administrativa');
+assertTrue(str_contains($publicFooter, "url('admin')") && str_contains($publicFooter, 'Área Administrativa'), 'Rodapé público possui link de acesso à Área Administrativa');
+
+$homeView = (string) file_get_contents($root . '/Views/home/index.php');
+$uploadServiceCode = (string) file_get_contents($root . '/Core/Services/ImageUploadService.php');
+assertTrue(str_contains($homeView, 'object-contain object-center'), 'Banners da home usam object-contain para não cortar textos das imagens');
+assertTrue(str_contains($uploadServiceCode, 'resizeImageWithoutCrop'), 'Upload de banners preserva imagem inteira sem recorte');
 
 Database::setConnectionForTesting(null);
 Setting::clearCache();

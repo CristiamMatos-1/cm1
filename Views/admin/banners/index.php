@@ -38,7 +38,7 @@ require dirname(__DIR__) . '/partials/header.php';
                         <tr>
                             <td class="px-6 py-4">
                                 <?php if (!empty($banner['image_path'])): ?>
-                                    <img src="<?= asset($banner['image_path']) ?>" alt="" class="h-12 w-24 object-cover rounded border">
+                                    <img src="<?= asset($banner['image_path']) ?>" alt="" class="h-12 w-28 object-contain bg-slate-900 rounded border">
                                 <?php endif; ?>
                             </td>
                             <td class="px-6 py-4 text-sm font-medium text-gray-900"><?= e($banner['title'] !== '' ? $banner['title'] : '—') ?></td>
@@ -78,7 +78,7 @@ require dirname(__DIR__) . '/partials/header.php';
                 <div class="p-4">
                     <div class="flex gap-3 mb-3">
                         <?php if (!empty($banner['image_path'])): ?>
-                            <img src="<?= asset($banner['image_path']) ?>" alt="" class="h-16 w-24 object-cover rounded border">
+                            <img src="<?= asset($banner['image_path']) ?>" alt="" class="h-16 w-28 object-contain bg-slate-900 rounded border">
                         <?php endif; ?>
                         <div>
                             <h4 class="font-bold text-gray-900"><?= e($banner['title'] !== '' ? $banner['title'] : 'Banner') ?></h4>

@@ -14,7 +14,7 @@ require dirname(__DIR__) . '/partials/header.php';
     <div class="mb-6">
         <label for="banner_image" class="block text-sm font-medium text-gray-700 mb-2">Imagem</label>
         <input type="file" name="banner_image" id="banner_image" required accept="image/jpeg,image/png,image/webp" class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100">
-        <p class="text-xs text-gray-500 mt-1">JPG, PNG ou WEBP. Recomendado 1600×560. Máximo 10 MB.</p>
+        <p class="text-xs text-gray-500 mt-1">JPG, PNG ou WEBP (até 10 MB). A imagem é preservada inteira sem cortes para manter todos os textos visíveis no mesmo padrão (recomendado 1600×560 ou 16:9).</p>
     </div>
     <div class="mb-6">
         <label for="title" class="block text-sm font-medium text-gray-700 mb-2">Texto / título</label>

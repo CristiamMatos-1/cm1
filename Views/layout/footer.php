@@ -45,6 +45,11 @@
                                 <li><a href="<?= url('pagina', ['slug' => $mp['slug']]) ?>" class="hover:text-white transition-colors"><?= e($mp['title']) ?></a></li>
                             <?php endforeach; ?>
                         <?php endif; ?>
+                        <li>
+                            <a href="<?= url('admin') ?>" class="hover:text-white transition-colors inline-flex items-center gap-1.5">
+                                <i class="fa-solid fa-lock text-xs" aria-hidden="true"></i> Área Administrativa
+                            </a>
+                        </li>
                     </ul>
                 </div>
 
@@ -67,6 +72,10 @@
                     <a href="<?= url('pagina', ['slug' => 'politica-de-privacidade']) ?>" class="hover:text-white transition-colors">Política de Privacidade</a>
                     <span class="mx-2 opacity-60">·</span>
                     <button type="button" id="cookie-prefs-open" class="hover:text-white transition-colors underline-offset-2 hover:underline">Preferências de cookies</button>
+                    <span class="mx-2 opacity-60">·</span>
+                    <a href="<?= url('admin') ?>" class="hover:text-white transition-colors inline-flex items-center gap-1">
+                        <i class="fa-solid fa-lock text-xs" aria-hidden="true"></i> Área Administrativa
+                    </a>
                 </p>
             </div>
         </div>

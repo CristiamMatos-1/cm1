@@ -111,7 +111,8 @@ class ImageUploadService
     }
 
     /**
-     * Banner da home (recorte largo). Caminho relativo em /uploads/banners/.
+     * Banner da home sem recorte (preserva 100% da imagem e dos textos escritos).
+     * Caminho relativo em /uploads/banners/.
      */
     public function uploadBanner(array $file): string|false
     {
@@ -123,10 +124,10 @@ class ImageUploadService
         if (!is_dir($this->uploadDir)) {
             mkdir($this->uploadDir, 0755, true);
         }
-        $this->targetWidth = 1600;
-        $this->targetHeight = 560;
+        $this->targetWidth = 1920;
+        $this->targetHeight = 1080;
 
-        $path = $this->storeValidatedImage($file, 'banner_', '/uploads/banners/');
+        $path = $this->storeValidatedImage($file, 'banner_', '/uploads/banners/', false);
 
         $this->uploadDir = $previousDir;
         $this->targetWidth = $previousWidth;
@@ -150,7 +151,7 @@ class ImageUploadService
         }
     }
 
-    private function storeValidatedImage(array $file, string $prefix, string $publicDir): string|false
+    private function storeValidatedImage(array $file, string $prefix, string $publicDir, bool $crop = true): string|false
     {
         if (!isset($file['error']) || is_array($file['error']) || $file['error'] !== UPLOAD_ERR_OK) {
             if (($file['error'] ?? null) === UPLOAD_ERR_INI_SIZE || ($file['error'] ?? null) === UPLOAD_ERR_FORM_SIZE) {
@@ -182,12 +183,78 @@ class ImageUploadService
         $safeName = sprintf('%s%s_%s.%s', $prefix, date('YmdHis'), bin2hex(random_bytes(6)), $ext);
         $destination = $this->uploadDir . $safeName;
 
-        if ($this->resizeAndCropImage($file['tmp_name'], $destination, $mime)) {
+        $processed = $crop
+            ? $this->resizeAndCropImage($file['tmp_name'], $destination, $mime)
+            : $this->resizeImageWithoutCrop($file['tmp_name'], $destination, $mime);
+
+        if ($processed) {
             return rtrim($publicDir, '/') . '/' . $safeName;
         }
 
         $_SESSION['error_msg'] = 'Falha ao processar a imagem. Verifique se a extensão GD do PHP está ativa no cPanel.';
         return false;
+    }
+
+    /**
+     * Redimensiona proporcionalmente dentro do limite máximo sem cortar nenhuma parte da imagem
+     * (evita perda de textos escritos nas bordas dos banners).
+     */
+    private function resizeImageWithoutCrop(string $sourcePath, string $destinationPath, string $mime): bool
+    {
+        if (!function_exists('imagecreatefromjpeg')) {
+            return move_uploaded_file($sourcePath, $destinationPath);
+        }
+
+        $sourceImage = match ($mime) {
+            'image/jpeg' => @imagecreatefromjpeg($sourcePath),
+            'image/png' => @imagecreatefrompng($sourcePath),
+            'image/webp' => @imagecreatefromwebp($sourcePath),
+            default => false
+        };
+
+        if (!$sourceImage) {
+            return false;
+        }
+
+        $sourceWidth = imagesx($sourceImage);
+        $sourceHeight = imagesy($sourceImage);
+
+        // Mantém a proporção original reduzindo apenas se exceder o limite máximo
+        $scale = min(
+            1.0,
+            $this->targetWidth / max(1, $sourceWidth),
+            $this->targetHeight / max(1, $sourceHeight)
+        );
+        $destWidth = max(1, (int) round($sourceWidth * $scale));
+        $destHeight = max(1, (int) round($sourceHeight * $scale));
+
+        $targetImage = imagecreatetruecolor($destWidth, $destHeight);
+
+        if ($mime === 'image/png' || $mime === 'image/webp') {
+            imagealphablending($targetImage, false);
+            imagesavealpha($targetImage, true);
+            $transparent = imagecolorallocatealpha($targetImage, 255, 255, 255, 127);
+            imagefilledrectangle($targetImage, 0, 0, $destWidth, $destHeight, $transparent);
+        }
+
+        imagecopyresampled(
+            $targetImage, $sourceImage,
+            0, 0, 0, 0,
+            $destWidth, $destHeight,
+            $sourceWidth, $sourceHeight
+        );
+
+        $success = match ($mime) {
+            'image/jpeg' => imagejpeg($targetImage, $destinationPath, 90),
+            'image/png' => imagepng($targetImage, $destinationPath, 7),
+            'image/webp' => imagewebp($targetImage, $destinationPath, 90),
+            default => false
+        };
+
+        imagedestroy($sourceImage);
+        imagedestroy($targetImage);
+
+        return $success;
     }
 
     /**
