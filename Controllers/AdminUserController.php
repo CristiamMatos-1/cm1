@@ -1,8 +1,11 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Controllers;
 
 use Core\Controller;
+use Core\Security;
 use Models\User;
 
 class AdminUserController extends Controller
@@ -11,22 +14,14 @@ class AdminUserController extends Controller
 
     public function __construct()
     {
-        // Protege o controller: só acessa se estiver logado
-        if (!isset($_SESSION['user_id'])) {
-            header('Location: /cm1/login');
-            exit;
-        }
-        
+        $this->requireAuth();
         $this->userModel = new User();
     }
 
-    /**
-     * Lista todos os usuários
-     */
     public function index(): void
     {
         $users = $this->userModel->getAll();
-        
+
         $msg = $_SESSION['user_msg'] ?? null;
         $error = $_SESSION['user_error'] ?? null;
         unset($_SESSION['user_msg'], $_SESSION['user_error']);
@@ -35,134 +30,139 @@ class AdminUserController extends Controller
             'title' => 'Gerenciar Usuários - Admin',
             'users' => $users,
             'msg' => $msg,
-            'error' => $error
+            'error' => $error,
         ]);
     }
 
-    /**
-     * Exibe o formulário de criação
-     */
     public function create(): void
     {
+        $error = $_SESSION['user_error'] ?? null;
+        unset($_SESSION['user_error']);
+
         $this->render('admin/users/create', [
-            'title' => 'Novo Usuário - Admin'
+            'title' => 'Novo Usuário - Admin',
+            'error' => $error,
         ]);
     }
 
-    /**
-     * Salva um novo usuário no banco
-     */
     public function store(): void
     {
-        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            $name = trim($_POST['name'] ?? '');
-            $email = trim($_POST['email'] ?? '');
-            $password = $_POST['password'] ?? '';
-
-            if (empty($name) || empty($email) || empty($password)) {
-                $_SESSION['user_error'] = "Todos os campos são obrigatórios para um novo usuário.";
-                header('Location: /cm1/admin/users/create');
-                exit;
-            }
-
-            $success = $this->userModel->create([
-                'name' => $name,
-                'email' => $email,
-                'password' => $password
-            ]);
-
-            if ($success) {
-                $_SESSION['user_msg'] = "Usuário criado com sucesso!";
-                header('Location: /cm1/admin/users');
-            } else {
-                $_SESSION['user_error'] = "Erro: Este e-mail já está em uso por outro usuário.";
-                header('Location: /cm1/admin/users/create');
-            }
-            exit;
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+            $this->redirect('/admin/users');
         }
+
+        $this->verifyCsrfOrRedirect('/admin/users/create', 'user_error');
+
+        $name = Security::sanitizeText($_POST['name'] ?? '', 120);
+        $email = filter_input(INPUT_POST, 'email', FILTER_VALIDATE_EMAIL);
+        $password = (string) ($_POST['password'] ?? '');
+
+        if ($name === '' || !$email || mb_strlen($password, 'UTF-8') < 6) {
+            $_SESSION['user_error'] = 'Preencha nome, e-mail válido e senha com pelo menos 6 caracteres.';
+            $this->redirect('/admin/users/create');
+        }
+
+        $success = $this->userModel->create([
+            'name' => $name,
+            'email' => (string) $email,
+            'password' => $password,
+        ]);
+
+        if ($success) {
+            $_SESSION['user_msg'] = 'Usuário criado com sucesso!';
+            $this->redirect('/admin/users');
+        }
+
+        $_SESSION['user_error'] = 'Erro: Este e-mail já está em uso por outro usuário.';
+        $this->redirect('/admin/users/create');
     }
 
-    /**
-     * Exibe o formulário de edição
-     */
     public function edit(): void
     {
-        $id = $_GET['id'] ?? 0;
-        $user = $this->userModel->findById((int)$id);
+        $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
+        $user = $id ? $this->userModel->findById((int) $id) : null;
 
         if (!$user) {
-            $_SESSION['user_error'] = "Usuário não encontrado.";
-            header('Location: /cm1/admin/users');
-            exit;
+            $_SESSION['user_error'] = 'Usuário não encontrado.';
+            $this->redirect('/admin/users');
         }
+
+        $error = $_SESSION['user_error'] ?? null;
+        unset($_SESSION['user_error']);
 
         $this->render('admin/users/edit', [
             'title' => 'Editar Usuário - Admin',
-            'user' => $user
+            'user' => $user,
+            'error' => $error,
         ]);
     }
 
-    /**
-     * Atualiza o usuário no banco
-     */
     public function update(): void
     {
-        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            $id = (int)($_POST['id'] ?? 0);
-            $name = trim($_POST['name'] ?? '');
-            $email = trim($_POST['email'] ?? '');
-            $password = $_POST['password'] ?? '';
-
-            if (empty($name) || empty($email)) {
-                $_SESSION['user_error'] = "Nome e e-mail são obrigatórios.";
-                header("Location: /cm1/admin/users/edit?id={$id}");
-                exit;
-            }
-
-            // Opcional: verificar se o email já existe (se foi alterado)
-            $existing = $this->userModel->findByEmail($email);
-            if ($existing && $existing['id'] != $id) {
-                $_SESSION['user_error'] = "Este e-mail já está em uso por outro usuário.";
-                header("Location: /cm1/admin/users/edit?id={$id}");
-                exit;
-            }
-
-            $success = $this->userModel->update($id, [
-                'name' => $name,
-                'email' => $email,
-                'password' => $password
-            ]);
-
-            if ($success) {
-                $_SESSION['user_msg'] = "Usuário atualizado com sucesso!";
-            } else {
-                $_SESSION['user_error'] = "Falha ao atualizar o usuário.";
-            }
-
-            header('Location: /cm1/admin/users');
-            exit;
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+            $this->redirect('/admin/users');
         }
+
+        $id = filter_input(INPUT_POST, 'id', FILTER_VALIDATE_INT);
+        $redirectBack = $id ? "/admin/users/edit?id={$id}" : '/admin/users';
+        $this->verifyCsrfOrRedirect($redirectBack, 'user_error');
+
+        $name = Security::sanitizeText($_POST['name'] ?? '', 120);
+        $email = filter_input(INPUT_POST, 'email', FILTER_VALIDATE_EMAIL);
+        $password = (string) ($_POST['password'] ?? '');
+
+        if (!$id || $name === '' || !$email) {
+            $_SESSION['user_error'] = 'Nome e e-mail válido são obrigatórios.';
+            $this->redirect($redirectBack);
+        }
+
+        if ($password !== '' && mb_strlen($password, 'UTF-8') < 6) {
+            $_SESSION['user_error'] = 'A nova senha deve ter pelo menos 6 caracteres.';
+            $this->redirect($redirectBack);
+        }
+
+        $existing = $this->userModel->findByEmail((string) $email);
+        if ($existing && (int) $existing['id'] !== (int) $id) {
+            $_SESSION['user_error'] = 'Este e-mail já está em uso por outro usuário.';
+            $this->redirect($redirectBack);
+        }
+
+        $success = $this->userModel->update((int) $id, [
+            'name' => $name,
+            'email' => (string) $email,
+            'password' => $password,
+        ]);
+
+        if ($success) {
+            $_SESSION['user_msg'] = 'Usuário atualizado com sucesso!';
+        } else {
+            $_SESSION['user_error'] = 'Falha ao atualizar o usuário.';
+        }
+
+        $this->redirect('/admin/users');
     }
 
-    /**
-     * Exclui um usuário
-     */
     public function delete(): void
     {
-        $id = (int)($_GET['id'] ?? 0);
+        $this->verifyCsrfOrRedirect('/admin/users', 'user_error');
 
-        if ($id === (int)$_SESSION['user_id']) {
-            $_SESSION['user_error'] = "Você não pode excluir a si mesmo enquanto estiver logado.";
+        $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
+
+        if (!$id) {
+            $this->redirect('/admin/users');
+        }
+
+        if ((int) $id === (int) $_SESSION['user_id']) {
+            $_SESSION['user_error'] = 'Você não pode excluir a si mesmo enquanto estiver logado.';
         } else {
-            $success = $this->userModel->delete($id);
+            $success = $this->userModel->delete((int) $id);
             if ($success) {
-                $_SESSION['user_msg'] = "Usuário excluído com sucesso!";
+                $_SESSION['user_msg'] = 'Usuário excluído com sucesso!';
             } else {
-                $_SESSION['user_error'] = "Não é possível excluir o único usuário do sistema.";
+                $_SESSION['user_error'] = 'Não é possível excluir o único usuário do sistema.';
             }
         }
 
-        header('Location: /cm1/admin/users');
-        exit;
+        $this->redirect('/admin/users');
     }
 }

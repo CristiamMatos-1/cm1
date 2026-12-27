@@ -1,174 +1,185 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Controllers;
 
 use Core\Controller;
+use Core\Security;
 use Core\Services\YouTubeService;
-use Models\Setting;
+use Core\Url;
 use Models\Article;
+use Models\Page;
+use Models\Setting;
 
 class HomeController extends Controller
 {
     /**
-     * Página inicial do site
+     * Endpoint leve de verificação de saúde para monitoramento e smoke tests.
+     */
+    public function health(): void
+    {
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+
+        $dbOk = true;
+        try {
+            \Config\Database::getInstance()->getConnection()->query('SELECT 1');
+        } catch (\Throwable $e) {
+            $dbOk = false;
+        }
+
+        http_response_code($dbOk ? 200 : 503);
+        echo json_encode([
+            'status' => $dbOk ? 'ok' : 'degraded',
+            'app' => 'cm1',
+            'database' => $dbOk ? 'connected' : 'unavailable',
+            'timestamp' => gmdate('c'),
+        ], JSON_UNESCAPED_SLASHES);
+    }
+
+    /**
+     * Monta dados comuns de contato e WhatsApp para todas as páginas públicas.
+     */
+    private function getSharedPublicData(Setting $settingModel): array
+    {
+        $companyName = $settingModel->get('company_name', 'DevSolutio');
+        $whatsappNumber = preg_replace('/\D+/', '', $settingModel->get('whatsapp_number', '556799999999')) ?: '556799999999';
+        $whatsappMessage = $settingModel->get('whatsapp_message', 'Olá! Gostaria de mais informações sobre os serviços.');
+        $contactEmail = $settingModel->get('contact_email', 'contato@devsolutio.com.br');
+        $contactPhone = $settingModel->get('contact_phone', '(00) 0000-0000');
+
+        return [
+            'companyName' => $companyName,
+            'whatsappUrl' => 'https://wa.me/' . $whatsappNumber . '?text=' . urlencode($whatsappMessage),
+            'contactEmail' => $contactEmail,
+            'contactPhone' => $contactPhone,
+        ];
+    }
+
+    /**
+     * Página inicial do site.
      */
     public function index(): void
     {
+        $settingModel = new Setting();
+        $shared = $this->getSharedPublicData($settingModel);
+
         $ytService = new YouTubeService();
         $latestVideoId = $ytService->getLatestVideoId();
 
-        // Instancia o model de configurações
-        $settingModel = new Setting();
-        
-        // Pega as configurações de WhatsApp do banco de dados (ou usa padrão)
-        $whatsappNumber = $settingModel->get('whatsapp_number', '556799999999');
-        $whatsappMessage = $settingModel->get('whatsapp_message', 'Olá! Gostaria de mais informações sobre os serviços da CONINFOMS.');
-        $contactEmail = $settingModel->get('contact_email', 'contato@coninfoms.com.br');
-        $contactPhone = $settingModel->get('contact_phone', '(00) 0000-0000');
-        
-        // Cria a URL pronta do WhatsApp
-        $whatsappUrl = "https://wa.me/" . $whatsappNumber . "?text=" . urlencode($whatsappMessage);
-
-        // Busca os últimos artigos publicados
         $articleModel = new Article();
-        $latestArticles = $articleModel->getPublished(3); // Pega os 3 mais recentes
+        $latestArticles = $articleModel->getPublished(3);
 
-        // Textos Dinâmicos da Home
         $heroTitle = $settingModel->get('hero_title', 'Inovação e Tecnologia para o seu Negócio');
-        $heroSubtitle = $settingModel->get('hero_subtitle', 'A CONINFOMS entrega soluções de ponta, desenvolvimento de sistemas e infraestrutura moderna para impulsionar o seu sucesso no mundo digital.');
-        
-        $heroBtn1Text = $settingModel->get('hero_btn1_text', 'Conheça a Empresa');
-        $heroBtn1Link = $settingModel->get('hero_btn1_link', '/cm1/pagina?slug=sobre-a-empresa');
-        $heroBtn2Text = $settingModel->get('hero_btn2_text', 'Nossos Serviços');
-        $heroBtn2Link = $settingModel->get('hero_btn2_link', '#servicos');
+        $heroSubtitle = $settingModel->get('hero_subtitle', 'Entregamos soluções de ponta, desenvolvimento de sistemas e infraestrutura moderna para impulsionar o seu sucesso no mundo digital.');
 
-        $articlesSectionTitle = $settingModel->get('articles_section_title', 'Nossas Últimas Matérias');
-        $newsSectionTitle = $settingModel->get('news_section_title', 'Últimas Novidades');
-
-        $youtubeSectionTitle = $settingModel->get('youtube_section_title', 'Acompanhe nosso Canal');
-        $youtubeSectionSubtitle = $settingModel->get('youtube_section_subtitle', 'Fique por dentro das últimas tendências de tecnologia, tutoriais e novidades sobre a CONINFOMS diretamente no nosso canal do YouTube.');
-        $youtubeChannelId = $settingModel->get('youtube_channel_id', '');
-
-        // Renderiza a view 'Views/home/index.php' passando os dados
         $this->render('home/index', [
-            'title' => 'CONINFOMS - Soluções em Tecnologia',
+            'title' => $shared['companyName'] . ' - Soluções em Tecnologia',
+            'metaDescription' => $heroSubtitle,
             'latestVideoId' => $latestVideoId,
-            'whatsappUrl' => $whatsappUrl,
-            'contactEmail' => $contactEmail,
-            'contactPhone' => $contactPhone,
+            'whatsappUrl' => $shared['whatsappUrl'],
+            'contactEmail' => $shared['contactEmail'],
+            'contactPhone' => $shared['contactPhone'],
             'articles' => $latestArticles,
             'heroTitle' => $heroTitle,
             'heroSubtitle' => $heroSubtitle,
-            'heroBtn1Text' => $heroBtn1Text,
-            'heroBtn1Link' => $heroBtn1Link,
-            'heroBtn2Text' => $heroBtn2Text,
-            'heroBtn2Link' => $heroBtn2Link,
-            'articlesSectionTitle' => $articlesSectionTitle,
-            'newsSectionTitle' => $newsSectionTitle,
-            'youtubeSectionTitle' => $youtubeSectionTitle,
-            'youtubeSectionSubtitle' => $youtubeSectionSubtitle,
-            'youtubeChannelId' => $youtubeChannelId
+            'heroBtn1Text' => $settingModel->get('hero_btn1_text', 'Conheça a Empresa'),
+            'heroBtn1Link' => $settingModel->get('hero_btn1_link', Url::to('/pagina') . '?slug=sobre-a-empresa'),
+            'heroBtn2Text' => $settingModel->get('hero_btn2_text', 'Nossos Serviços'),
+            'heroBtn2Link' => $settingModel->get('hero_btn2_link', '#servicos'),
+            'articlesSectionTitle' => $settingModel->get('articles_section_title', 'Nossas Últimas Matérias'),
+            'newsSectionTitle' => $settingModel->get('news_section_title', 'Últimas Novidades'),
+            'youtubeSectionTitle' => $settingModel->get('youtube_section_title', 'Acompanhe nosso Canal'),
+            'youtubeSectionSubtitle' => $settingModel->get('youtube_section_subtitle', 'Fique por dentro das últimas tendências de tecnologia, tutoriais e novidades diretamente no nosso canal do YouTube.'),
+            'youtubeChannelId' => $settingModel->get('youtube_channel_id', ''),
         ]);
     }
-    
+
     /**
-     * Página dinâmica genérica
+     * Página dinâmica genérica.
      */
     public function page(): void
     {
-        $slug = $_GET['slug'] ?? '';
-        if (empty($slug)) {
-            header('Location: /cm1/');
-            exit;
+        $slug = Security::sanitizeText($_GET['slug'] ?? '', 180);
+        if ($slug === '') {
+            $this->redirect('/');
         }
 
-        $pageModel = new \Models\Page();
+        $pageModel = new Page();
         $page = $pageModel->findBySlug($slug);
 
         if (!$page) {
-            header('Location: /cm1/');
-            exit;
+            http_response_code(404);
+            $this->render('errors/404');
+            return;
         }
 
         $settingModel = new Setting();
-        $whatsappNumber = $settingModel->get('whatsapp_number', '556799999999');
-        $whatsappMessage = $settingModel->get('whatsapp_message', 'Olá!');
-        $whatsappUrl = "https://wa.me/" . $whatsappNumber . "?text=" . urlencode($whatsappMessage);
-
-        $contactEmail = $settingModel->get('contact_email', 'contato@coninfoms.com.br');
-        $contactPhone = $settingModel->get('contact_phone', '(00) 0000-0000');
+        $shared = $this->getSharedPublicData($settingModel);
 
         $this->render('home/page', [
-            'title' => $page['title'] . ' - CONINFOMS',
+            'title' => $page['title'] . ' - ' . $shared['companyName'],
+            'metaDescription' => mb_substr(trim(strip_tags((string) $page['content'])), 0, 160, 'UTF-8'),
             'pageTitle' => $page['title'],
             'content' => $page['content'],
-            'whatsappUrl' => $whatsappUrl,
-            'contactEmail' => $contactEmail,
-            'contactPhone' => $contactPhone
+            'whatsappUrl' => $shared['whatsappUrl'],
+            'contactEmail' => $shared['contactEmail'],
+            'contactPhone' => $shared['contactPhone'],
         ]);
     }
 
     /**
-     * Página de listagem de matérias
+     * Página de listagem de matérias.
      */
     public function materias(): void
     {
         $settingModel = new Setting();
-        $whatsappNumber = $settingModel->get('whatsapp_number', '556799999999');
-        $whatsappMessage = $settingModel->get('whatsapp_message', 'Olá!');
-        $whatsappUrl = "https://wa.me/" . $whatsappNumber . "?text=" . urlencode($whatsappMessage);
-        
-        $contactEmail = $settingModel->get('contact_email', 'contato@coninfoms.com.br');
-        $contactPhone = $settingModel->get('contact_phone', '(00) 0000-0000');
+        $shared = $this->getSharedPublicData($settingModel);
 
         $articleModel = new Article();
-        $articles = $articleModel->getPublished(100); // Traz as matérias
+        $articles = $articleModel->getPublished(100);
 
         $this->render('home/materias', [
-            'title' => 'Matérias - CONINFOMS',
+            'title' => 'Matérias - ' . $shared['companyName'],
+            'metaDescription' => 'Confira todas as matérias, artigos técnicos e novidades publicados pela ' . $shared['companyName'] . '.',
             'articles' => $articles,
-            'whatsappUrl' => $whatsappUrl,
-            'contactEmail' => $contactEmail,
-            'contactPhone' => $contactPhone
+            'whatsappUrl' => $shared['whatsappUrl'],
+            'contactEmail' => $shared['contactEmail'],
+            'contactPhone' => $shared['contactPhone'],
         ]);
     }
 
     /**
-     * Exibe a leitura completa de um artigo
+     * Exibe a leitura completa de um artigo.
      */
     public function artigo(): void
     {
-        $slug = $_GET['slug'] ?? '';
-
-        if (empty($slug)) {
-            header('Location: /cm1/');
-            exit;
+        $slug = Security::sanitizeText($_GET['slug'] ?? '', 200);
+        if ($slug === '') {
+            $this->redirect('/materias');
         }
 
         $articleModel = new Article();
         $article = $articleModel->findBySlug($slug);
 
         if (!$article) {
-            // Se o artigo não for encontrado ou não estiver publicado
-            header('Location: /cm1/');
-            exit;
+            http_response_code(404);
+            $this->render('errors/404');
+            return;
         }
 
-        // WhatsApp genérico para manter o footer funcionando
         $settingModel = new Setting();
-        $whatsappNumber = $settingModel->get('whatsapp_number', '556799999999');
-        $whatsappMessage = $settingModel->get('whatsapp_message', 'Olá! Gostaria de mais informações.');
-        $whatsappUrl = "https://wa.me/" . $whatsappNumber . "?text=" . urlencode($whatsappMessage);
-
-        $contactEmail = $settingModel->get('contact_email', 'contato@coninfoms.com.br');
-        $contactPhone = $settingModel->get('contact_phone', '(00) 0000-0000');
+        $shared = $this->getSharedPublicData($settingModel);
 
         $this->render('home/article', [
-            'title' => $article['title'] . ' - CONINFOMS',
+            'title' => $article['title'] . ' - ' . $shared['companyName'],
+            'metaDescription' => mb_substr(trim(strip_tags((string) $article['content'])), 0, 160, 'UTF-8'),
+            'ogType' => 'article',
             'article' => $article,
-            'whatsappUrl' => $whatsappUrl,
-            'contactEmail' => $contactEmail,
-            'contactPhone' => $contactPhone
+            'whatsappUrl' => $shared['whatsappUrl'],
+            'contactEmail' => $shared['contactEmail'],
+            'contactPhone' => $shared['contactPhone'],
         ]);
     }
 }

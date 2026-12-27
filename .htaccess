@@ -1,0 +1,52 @@
+# ==============================================================================
+# Configuração Apache - CM1 (Site Institucional)
+# Conformidade: ISO/IEC 25010 (Segurança e Eficiência de Desempenho)
+# ==============================================================================
+
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Bloqueia acesso direto a arquivos ocultos e diretórios internos sensíveis
+    RewriteRule ^(\.env|\.git|\.htaccess|\.cpanel\.yml|composer\.(json|lock)|php-error\.log|error_log) - [F,L,NC]
+    RewriteRule ^(Config|Controllers|Core|Models|Views|sessions|docs|scripts|tests)(/.*)?$ - [F,L,NC]
+
+    # Permite servir arquivos estáticos existentes dentro de Public/
+    RewriteCond %{REQUEST_URI} ^(.*/)?Public/ [NC]
+    RewriteCond %{REQUEST_FILENAME} -f
+    RewriteRule ^ - [L]
+
+    # Redireciona todas as demais rotas para o Front Controller Public/index.php
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^ Public/index.php [L,QSA]
+
+    # Raiz do diretório também vai para o Front Controller
+    RewriteRule ^$ Public/index.php [L,QSA]
+</IfModule>
+
+# Cabeçalhos HTTP de segurança
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+    Header always unset X-Powered-By
+</IfModule>
+
+# Compressão GZIP para assets textuais
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/plain text/css application/javascript application/json image/svg+xml
+</IfModule>
+
+# Cache de navegador para assets estáticos
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType text/css "access plus 7 days"
+    ExpiresByType application/javascript "access plus 7 days"
+    ExpiresByType image/jpeg "access plus 30 days"
+    ExpiresByType image/png "access plus 30 days"
+    ExpiresByType image/webp "access plus 30 days"
+    ExpiresByType image/svg+xml "access plus 30 days"
+</IfModule>

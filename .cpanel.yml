@@ -1,0 +1,6 @@
+---
+deployment:
+  tasks:
+    - export DEPLOYPATH="${HOME}/public_html/cm1"
+    - /bin/mkdir -p "${DEPLOYPATH}/Public/uploads/articles" "${DEPLOYPATH}/sessions"
+    - /bin/bash -c 'SRC="$(pwd -P)"; DEST="$(cd "${HOME}/public_html/cm1" && pwd -P)"; if [ "$SRC" != "$DEST" ]; then if command -v rsync >/dev/null 2>&1; then rsync -rlt --chmod=D755,F644 --exclude=.git --exclude=.github --exclude=.cpanel.yml --exclude=.env --exclude=".env.*" --exclude=error_log --exclude=php-error.log --exclude="*.zip" --exclude=/sessions --exclude=/Public/uploads ./ "$DEST/"; else tar --exclude=./.git --exclude=./.github --exclude=./.cpanel.yml --exclude=./.env --exclude=./error_log --exclude=./php-error.log --exclude=./sessions --exclude=./Public/uploads -cf - . | tar -xf - -C "$DEST"; fi; fi'

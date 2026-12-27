@@ -1,0 +1,32 @@
+name: CI Quality Gate (ISO/IEC 33000 & 5055)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  quality-gate:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        php-version: ['8.2', '8.3']
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php-version }}
+          extensions: pdo_sqlite, pdo_mysql, mbstring, dom, fileinfo, curl, gd
+
+      - name: Setup Node.js (JS syntax check)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run production build & verification pipeline
+        run: bash scripts/build.sh

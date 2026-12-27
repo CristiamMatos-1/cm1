@@ -1,0 +1,30 @@
+# Variáveis de ambiente e segredos locais
+.env
+.env.*
+!.env.example
+
+# Sessões e logs de execução
+sessions/*
+!sessions/.gitkeep
+!sessions/.htaccess
+*.log
+error_log
+php-error.log
+Public/error_log
+
+# Dependências e artefatos de build
+/vendor/
+/node_modules/
+/build/
+/dist/
+coverage/
+.phpunit.result.cache
+
+# Arquivos temporários de SO / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.bak
+*.zip

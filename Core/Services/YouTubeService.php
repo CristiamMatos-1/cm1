@@ -1,90 +1,106 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Core\Services;
 
 use Models\Setting;
 
 class YouTubeService
 {
+    private const CACHE_TTL_SECONDS = 900; // 15 minutos
+
+    private Setting $settingModel;
     private string $apiKey;
     private string $channelId;
 
     public function __construct()
     {
-        // Agora busca a chave e ID dinamicamente do banco de dados (configurações)
-        $settingModel = new Setting();
-        $this->apiKey = $settingModel->get('youtube_api_key', '');
-        $this->channelId = $settingModel->get('youtube_channel_id', '');
+        $this->settingModel = new Setting();
+        $this->apiKey = $this->settingModel->get('youtube_api_key', '');
+        $this->channelId = $this->settingModel->get('youtube_channel_id', '');
     }
 
     /**
-     * Busca o ID do último vídeo enviado pelo canal (Prioriza Lives)
+     * Busca o ID do último vídeo enviado pelo canal (prioriza Lives) com cache TTL
+     * para evitar chamadas síncronas repetitivas à API do Google em cada visita.
      */
     public function getLatestVideoId(): ?string
     {
-        $settingModel = new Setting();
-        
-        // Função auxiliar para buscar do cache
-        $getCachedId = function() use ($settingModel) {
-            $cached = $settingModel->get('youtube_last_video_id', '');
-            return empty($cached) ? null : $cached;
-        };
+        $cachedId = $this->settingModel->get('youtube_last_video_id', '');
+        $lastChecked = (int) $this->settingModel->get('youtube_last_video_checked_at', '0');
 
-        // Se a API Key ou o Channel ID não foram configurados, aborta silenciosamente
-        if (empty($this->apiKey) || empty($this->channelId)) {
-            error_log("YouTube API: Falta apiKey ou channelId");
-            return $getCachedId(); // Tenta retornar o último salvo
+        if ($cachedId !== '' && (time() - $lastChecked) < self::CACHE_TTL_SECONDS) {
+            return $cachedId;
         }
 
-        if (!function_exists('curl_init')) {
-            error_log("YouTube API: Extensão cURL não está instalada ou ativada no PHP");
-            return $getCachedId();
+        if ($this->apiKey === '' || $this->channelId === '' || !function_exists('curl_init')) {
+            return $cachedId !== '' ? $cachedId : null;
         }
 
-        // TENTATIVA 1: Busca se há alguma Live acontecendo agora
-        $liveUrl = "https://www.googleapis.com/youtube/v3/search?key={$this->apiKey}&channelId={$this->channelId}&part=snippet,id&type=video&eventType=live&maxResults=1";
-        
-        $ch = curl_init($liveUrl);
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        $liveResponse = curl_exec($ch);
-        $liveHttpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        $queryBase = http_build_query([
+            'key' => $this->apiKey,
+            'channelId' => $this->channelId,
+            'part' => 'snippet,id',
+            'type' => 'video',
+            'maxResults' => 1,
+        ]);
 
-        if ($liveHttpCode === 200 && $liveResponse) {
-            $liveData = json_decode($liveResponse, true);
-            if (!empty($liveData['items'][0]['id']['videoId'])) {
-                $videoId = $liveData['items'][0]['id']['videoId'];
-                $settingModel->set('youtube_last_video_id', $videoId); // Salva em cache
-                return $videoId;
-            }
-        } else if ($liveHttpCode === 403) {
-            // Cota excedida ou chave inválida
-            error_log("YouTube API Quota Excedida ou Chave Inválida. Retornando cache.");
-            return $getCachedId();
+        // Tentativa 1: Live ativa no momento
+        $liveResult = $this->fetchVideoId("https://www.googleapis.com/youtube/v3/search?{$queryBase}&eventType=live");
+        if ($liveResult['quota_exceeded']) {
+            $this->settingModel->set('youtube_last_video_checked_at', (string) time());
+            return $cachedId !== '' ? $cachedId : null;
+        }
+        if ($liveResult['video_id'] !== null) {
+            $this->settingModel->set('youtube_last_video_id', $liveResult['video_id']);
+            $this->settingModel->set('youtube_last_video_checked_at', (string) time());
+            return $liveResult['video_id'];
         }
 
-        // TENTATIVA 2: Se não tem Live, busca o último vídeo normal enviado
-        $url = "https://www.googleapis.com/youtube/v3/search?key={$this->apiKey}&channelId={$this->channelId}&part=snippet,id&order=date&maxResults=1&type=video";
+        // Tentativa 2: Vídeo mais recente publicado
+        $latestResult = $this->fetchVideoId("https://www.googleapis.com/youtube/v3/search?{$queryBase}&order=date");
+        $this->settingModel->set('youtube_last_video_checked_at', (string) time());
 
+        if ($latestResult['video_id'] !== null) {
+            $this->settingModel->set('youtube_last_video_id', $latestResult['video_id']);
+            return $latestResult['video_id'];
+        }
+
+        return $cachedId !== '' ? $cachedId : null;
+    }
+
+    /**
+     * Executa chamada cURL com timeout curto e tratamento seguro de erros.
+     *
+     * @return array{video_id: ?string, quota_exceeded: bool}
+     */
+    private function fetchVideoId(string $url): array
+    {
         $ch = curl_init($url);
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 3,
+            CURLOPT_TIMEOUT => 5,
+        ]);
+
         $response = curl_exec($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
 
-        if ($httpCode === 200 && $response) {
-            $data = json_decode($response, true);
-            if (!empty($data['items'][0]['id']['videoId'])) {
-                $videoId = $data['items'][0]['id']['videoId'];
-                $settingModel->set('youtube_last_video_id', $videoId); // Salva em cache
-                return $videoId;
-            }
-        } else {
-            error_log("YouTube API Erro HTTP {$httpCode}: " . print_r($response, true));
+        if ($httpCode === 403) {
+            error_log('YouTubeService: Cota excedida ou chave inválida. Usando cache.');
+            return ['video_id' => null, 'quota_exceeded' => true];
         }
 
-        // Se tudo falhar, tenta retornar o último vídeo que deu certo (Cache)
-        return $getCachedId();
+        if ($httpCode === 200 && is_string($response)) {
+            $data = json_decode($response, true);
+            $videoId = $data['items'][0]['id']['videoId'] ?? null;
+            if (is_string($videoId) && $videoId !== '') {
+                return ['video_id' => $videoId, 'quota_exceeded' => false];
+            }
+        }
+
+        return ['video_id' => null, 'quota_exceeded' => false];
     }
 }

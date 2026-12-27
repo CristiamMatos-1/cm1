@@ -1,0 +1,32 @@
+{
+    "name": "cristiammatos-1/cm1",
+    "description": "Site Institucional e CMS modular em PHP 8+ com suporte a Modo Claro/Escuro e conformidade ISO/IEC/IEEE",
+    "type": "project",
+    "license": "proprietary",
+    "require": {
+        "php": ">=8.1",
+        "ext-pdo": "*",
+        "ext-mbstring": "*",
+        "ext-dom": "*",
+        "ext-fileinfo": "*",
+        "ext-json": "*"
+    },
+    "autoload": {
+        "psr-4": {
+            "Config\\": "Config/",
+            "Controllers\\": "Controllers/",
+            "Core\\": "Core/",
+            "Models\\": "Models/"
+        }
+    },
+    "scripts": {
+        "lint": "bash scripts/lint.sh",
+        "test": "bash scripts/test.sh",
+        "build": "bash scripts/build.sh",
+        "check": [
+            "@lint",
+            "@test"
+        ],
+        "smoke": "bash scripts/smoke-test.sh"
+    }
+}

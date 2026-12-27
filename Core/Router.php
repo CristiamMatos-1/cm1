@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Core;
 
 class Router
@@ -7,7 +9,7 @@ class Router
     private array $routes = [];
 
     /**
-     * Registra uma rota GET
+     * Registra uma rota GET (também atende requisições HEAD).
      */
     public function get(string $path, string $action): void
     {
@@ -15,7 +17,7 @@ class Router
     }
 
     /**
-     * Registra uma rota POST
+     * Registra uma rota POST.
      */
     public function post(string $path, string $action): void
     {
@@ -23,58 +25,76 @@ class Router
     }
 
     /**
-     * Método auxiliar para adicionar a rota na lista
+     * Retorna as rotas registradas (útil para inspeção e testes).
+     */
+    public function getRoutes(): array
+    {
+        return $this->routes;
+    }
+
+    /**
+     * Método auxiliar para adicionar a rota na lista.
      */
     private function addRoute(string $method, string $path, string $action): void
     {
-        // Remove barras no início e no fim para normalizar (ex: /sobre/ -> sobre)
-        $path = trim($path, '/');
+        $normalizedPath = trim($path, '/');
         $this->routes[] = [
-            'method' => $method,
-            'path'   => $path,
-            'action' => $action
+            'method' => strtoupper($method),
+            'path' => $normalizedPath,
+            'action' => $action,
         ];
     }
 
     /**
-     * Despacha a requisição para o controller e método corretos
+     * Resolve uma rota sem executá-la (útil para testes unitários).
+     */
+    public function match(string $uri, string $method): ?array
+    {
+        $normalizedUri = trim($uri, '/');
+        if ($normalizedUri === '' || $normalizedUri === 'index.php') {
+            $normalizedUri = '';
+        }
+
+        $normalizedMethod = strtoupper($method);
+        $effectiveMethod = $normalizedMethod === 'HEAD' ? 'GET' : $normalizedMethod;
+
+        foreach ($this->routes as $route) {
+            if ($route['method'] === $effectiveMethod && $route['path'] === $normalizedUri) {
+                return $route;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Despacha a requisição para o controller e método corretos.
      */
     public function dispatch(string $uri, string $method): void
     {
-        // Normaliza a URI (remove barras e garante que string vazia caia na raiz)
-        $uri = trim($uri, '/');
-        
-        // Se a URI ficou vazia após o trim ou se chamou apenas index.php, forçamos para '/'
-        if ($uri === '' || $uri === 'index.php') {
-            $uri = ''; // Na nossa rota registramos '/' mas na addRoute cortamos as barras, então fica vazio ''
-        }
+        $route = $this->match($uri, $method);
 
-        $routeFound = false;
+        if ($route !== null) {
+            $actionParts = explode('@', $route['action']);
+            $controllerName = 'Controllers\\' . $actionParts[0];
+            $methodName = $actionParts[1] ?? '';
 
-        foreach ($this->routes as $route) {
-            if ($route['method'] === $method && $route['path'] === $uri) {
-                $routeFound = true;
-                $actionParts = explode('@', $route['action']);
-                
-                $controllerName = "Controllers\\" . $actionParts[0];
-                $methodName = $actionParts[1];
-
-                if (class_exists($controllerName)) {
-                    $controller = new $controllerName();
-                    
-                    if (method_exists($controller, $methodName)) {
-                        $controller->$methodName();
-                        return;
-                    }
+            if (class_exists($controllerName)) {
+                $controller = new $controllerName();
+                if ($methodName !== '' && method_exists($controller, $methodName)) {
+                    $controller->$methodName();
+                    return;
                 }
             }
         }
 
-        if (!$routeFound) {
-            http_response_code(404);
-            // Log para debug caso a página não seja encontrada
-            echo "404 - Página não encontrada.<br>";
-            echo "<small style='color:gray'>URI Solicitada pelo cPanel: '" . htmlspecialchars($uri) . "'</small>";
+        http_response_code(404);
+        $notFoundView = dirname(__DIR__) . '/Views/errors/404.php';
+        if (is_file($notFoundView)) {
+            require $notFoundView;
+            return;
         }
+
+        echo '404 - Página não encontrada.';
     }
 }
