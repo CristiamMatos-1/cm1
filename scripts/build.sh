@@ -30,13 +30,18 @@ REQUIRED_FILES=(
     ".gitignore"
     ".htaccess"
     ".cpanel.yml"
+    "index.php"
     "Public/index.php"
     "Public/assets/css/theme.css"
     "Public/assets/js/theme.js"
-    "Config/Env.php"
+    "Config/App.php"
     "Config/Database.php"
     "Core/Security.php"
-    "Core/Url.php"
+    "Core/Request.php"
+    "Core/Router.php"
+    "Core/Schema.php"
+    "Core/HtmlContent.php"
+    "database/schema.sql"
     "README.md"
     "docs/GESTAO_PROJETO.md"
     "docs/AVALIACAO_PROCESSO.md"
@@ -58,9 +63,14 @@ if [ "$MISSING" -gt 0 ]; then
     exit 1
 fi
 
-# Verifica se não há arquivos de sessão ou .env rastreados no Git
+# Verifica se não há arquivos de sessão, SQLite ou .env rastreados no Git
 if git ls-files --error-unmatch .env >/dev/null 2>&1; then
     echo "  [ERRO] Arquivo .env está rastreado pelo Git!"
+    exit 1
+fi
+
+if git ls-files --error-unmatch storage/database.sqlite >/dev/null 2>&1; then
+    echo "  [ERRO] Arquivo storage/database.sqlite está rastreado pelo Git!"
     exit 1
 fi
 

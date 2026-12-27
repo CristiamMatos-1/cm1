@@ -3,10 +3,16 @@
 .env.*
 !.env.example
 
-# Sessões e logs de execução
+# Sessões, logs e arquivos de runtime
 sessions/*
 !sessions/.gitkeep
 !sessions/.htaccess
+storage/database.sqlite
+storage/.schema_*
+storage/logs/*
+!storage/logs/.gitkeep
+storage/downloads/*
+!storage/downloads/.gitkeep
 *.log
 error_log
 php-error.log

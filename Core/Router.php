@@ -4,94 +4,68 @@ declare(strict_types=1);
 
 namespace Core;
 
+/**
+ * Roteador HTTP simples e previsível com suporte a GET, HEAD e POST.
+ */
 class Router
 {
+    /** @var array<int, array{method: string, path: string, action: string}> */
     private array $routes = [];
 
-    /**
-     * Registra uma rota GET (também atende requisições HEAD).
-     */
     public function get(string $path, string $action): void
     {
         $this->addRoute('GET', $path, $action);
     }
 
-    /**
-     * Registra uma rota POST.
-     */
     public function post(string $path, string $action): void
     {
         $this->addRoute('POST', $path, $action);
     }
 
-    /**
-     * Retorna as rotas registradas (útil para inspeção e testes).
-     */
-    public function getRoutes(): array
-    {
-        return $this->routes;
-    }
-
-    /**
-     * Método auxiliar para adicionar a rota na lista.
-     */
     private function addRoute(string $method, string $path, string $action): void
     {
-        $normalizedPath = trim($path, '/');
         $this->routes[] = [
             'method' => strtoupper($method),
-            'path' => $normalizedPath,
+            'path' => trim($path, '/'),
             'action' => $action,
         ];
     }
 
-    /**
-     * Resolve uma rota sem executá-la (útil para testes unitários).
-     */
-    public function match(string $uri, string $method): ?array
-    {
-        $normalizedUri = trim($uri, '/');
-        if ($normalizedUri === '' || $normalizedUri === 'index.php') {
-            $normalizedUri = '';
-        }
-
-        $normalizedMethod = strtoupper($method);
-        $effectiveMethod = $normalizedMethod === 'HEAD' ? 'GET' : $normalizedMethod;
-
-        foreach ($this->routes as $route) {
-            if ($route['method'] === $effectiveMethod && $route['path'] === $normalizedUri) {
-                return $route;
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * Despacha a requisição para o controller e método corretos.
-     */
     public function dispatch(string $uri, string $method): void
     {
-        $route = $this->match($uri, $method);
+        $uri = trim($uri, '/');
+        $method = strtoupper($method);
+        $effectiveMethod = $method === 'HEAD' ? 'GET' : $method;
 
-        if ($route !== null) {
-            $actionParts = explode('@', $route['action']);
-            $controllerName = 'Controllers\\' . $actionParts[0];
-            $methodName = $actionParts[1] ?? '';
+        foreach ($this->routes as $route) {
+            if ($route['method'] !== $effectiveMethod || $route['path'] !== $uri) {
+                continue;
+            }
 
-            if (class_exists($controllerName)) {
-                $controller = new $controllerName();
-                if ($methodName !== '' && method_exists($controller, $methodName)) {
-                    $controller->$methodName();
+            [$controllerShort, $methodName] = explode('@', $route['action']);
+            $controllerName = 'Controllers\\' . $controllerShort;
+
+            if (!class_exists($controllerName) || !method_exists($controllerName, $methodName)) {
+                http_response_code(500);
+                $errorView = dirname(__DIR__) . '/Views/errors/500.php';
+                if (is_file($errorView)) {
+                    require $errorView;
                     return;
                 }
+                echo 'Erro interno: controller ou ação inexistente.';
+                return;
             }
+
+            $controller = new $controllerName();
+            $controller->$methodName();
+            return;
         }
 
         http_response_code(404);
-        $notFoundView = dirname(__DIR__) . '/Views/errors/404.php';
-        if (is_file($notFoundView)) {
-            require $notFoundView;
+        $viewFile = dirname(__DIR__) . '/Views/errors/404.php';
+        if (is_file($viewFile)) {
+            $requested = htmlspecialchars($uri === '' ? '/' : '/' . $uri, ENT_QUOTES, 'UTF-8');
+            require $viewFile;
             return;
         }
 

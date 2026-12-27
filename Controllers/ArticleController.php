@@ -1,50 +1,39 @@
 <?php
 
-declare(strict_types=1);
-
 namespace Controllers;
 
-use Config\Env;
-use Core\Controller;
-use Core\Security;
+use Config\App;
+use Core\Auth;
+use Core\HtmlContent;
+use Core\Input;
+use Core\Seo;
 use Core\Services\GeminiAIService;
 use Core\Services\ImageUploadService;
 use Core\Services\SocialMediaService;
-use Core\Url;
 use Models\Article;
 
-class ArticleController extends Controller
+class ArticleController extends BaseAdminController
 {
     private Article $articleModel;
 
     public function __construct()
     {
-        $this->requireAuth();
+        parent::__construct();
         $this->articleModel = new Article();
     }
 
-    /**
-     * Lista todos os artigos no admin.
-     */
     public function index(): void
     {
-        $articles = $this->articleModel->getAll();
-
         $msg = $_SESSION['success_msg'] ?? null;
-        $error = $_SESSION['error_msg'] ?? null;
-        unset($_SESSION['success_msg'], $_SESSION['error_msg']);
+        unset($_SESSION['success_msg']);
 
         $this->render('admin/articles/index', [
             'title' => 'Gerenciar Artigos',
-            'articles' => $articles,
+            'articles' => $this->articleModel->getAll(),
             'msg' => $msg,
-            'error' => $error,
         ]);
     }
 
-    /**
-     * Mostra o formulário de criação.
-     */
     public function create(): void
     {
         $error = $_SESSION['error_msg'] ?? null;
@@ -56,71 +45,62 @@ class ArticleController extends Controller
         ]);
     }
 
-    /**
-     * Processa a criação (POST).
-     */
     public function store(): void
     {
-        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
-            $this->redirect('/admin/articles');
-        }
+        $this->assertCsrf();
 
-        $this->verifyCsrfOrRedirect('/admin/articles/create', 'error_msg');
-
-        $title = Security::sanitizeText($_POST['title'] ?? '', 255);
-        $content = Security::sanitizeHtml((string) ($_POST['content'] ?? ''));
+        $title = Input::string($_POST['title'] ?? '');
+        $content = HtmlContent::normalize((string) ($_POST['content'] ?? ''));
         $isPublished = isset($_POST['is_published']) ? 1 : 0;
 
         if ($title === '' || $content === '') {
             $_SESSION['error_msg'] = 'Título e conteúdo são obrigatórios.';
-            $this->redirect('/admin/articles/create');
+            $this->redirect('admin/articles/create');
         }
 
-        $slug = $this->articleModel->generateSlug($title);
-        $data = [
+        $data = array_merge([
             'title' => $title,
-            'slug' => $slug,
             'content' => $content,
             'is_published' => $isPublished,
-            'author_id' => (int) $_SESSION['user_id'],
-        ];
+            'author_id' => Auth::id(),
+        ], Seo::fromPost());
 
-        $uploadResult = $this->handleFeaturedImageUpload('/admin/articles/create');
-        if ($uploadResult !== null) {
-            $data['featured_image'] = $uploadResult;
+        $image = $this->handleUpload('admin/articles/create');
+        if ($image !== null) {
+            $data['featured_image'] = $image;
         }
 
         $articleId = $this->articleModel->create($data);
+        if ($articleId) {
+            $this->audit('create', 'articles', $articleId, $title);
+        }
 
-        if ($articleId > 0) {
-            if (isset($_POST['post_social']) && $isPublished === 1) {
-                $socialService = new SocialMediaService();
-                $baseUrl = rtrim(Env::get('APP_URL', 'https://devsolutio.com.br/cm1') ?? '', '/');
-                $articleUrl = $baseUrl . '/artigo?slug=' . urlencode($slug);
-                $socialService->postToMeta($title, $articleUrl, $data['featured_image'] ?? null);
-            }
+        if ($articleId && isset($_POST['post_social']) && $isPublished) {
+            $created = $this->articleModel->findById($articleId);
+            $socialService = new SocialMediaService();
+            $articleUrl = App::absoluteUrl('artigo', ['slug' => $created['slug'] ?? '']);
+            $socialService->postToMeta($title, $articleUrl, $data['featured_image'] ?? null);
+        }
 
+        if ($articleId) {
             $_SESSION['success_msg'] = 'Artigo criado com sucesso!';
-            $this->redirect('/admin/articles');
+            $this->redirect('admin/articles');
         }
 
         $_SESSION['error_msg'] = 'Erro ao salvar no banco de dados.';
-        $this->redirect('/admin/articles/create');
+        $this->redirect('admin/articles/create');
     }
 
-    /**
-     * Exibe o formulário de edição de um artigo.
-     */
     public function edit(): void
     {
-        $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
+        $id = Input::int($_GET['id'] ?? null);
         if (!$id) {
-            $this->redirect('/admin/articles');
+            $this->redirect('admin/articles');
         }
 
-        $article = $this->articleModel->findById((int) $id);
+        $article = $this->articleModel->findById($id);
         if (!$article) {
-            $this->redirect('/admin/articles');
+            $this->redirect('admin/articles');
         }
 
         $error = $_SESSION['error_msg'] ?? null;
@@ -133,136 +113,100 @@ class ArticleController extends Controller
         ]);
     }
 
-    /**
-     * Atualiza o artigo no banco.
-     */
     public function update(): void
     {
-        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
-            $this->redirect('/admin/articles');
-        }
+        $this->assertCsrf();
 
-        $id = filter_input(INPUT_POST, 'id', FILTER_VALIDATE_INT);
-        $redirectBack = $id ? "/admin/articles/edit?id={$id}" : '/admin/articles';
-        $this->verifyCsrfOrRedirect($redirectBack, 'error_msg');
-
-        $title = Security::sanitizeText($_POST['title'] ?? '', 255);
-        $content = Security::sanitizeHtml((string) ($_POST['content'] ?? ''));
+        $id = Input::int($_POST['id'] ?? null);
+        $title = Input::string($_POST['title'] ?? '');
+        $content = HtmlContent::normalize((string) ($_POST['content'] ?? ''));
         $isPublished = isset($_POST['is_published']) ? 1 : 0;
 
         if (!$id || $title === '' || $content === '') {
             $_SESSION['error_msg'] = 'Campos obrigatórios não preenchidos.';
-            $this->redirect($redirectBack);
+            $this->redirect('admin/articles/edit', ['id' => (string) $id]);
         }
 
-        $data = [
+        $data = array_merge([
             'title' => $title,
             'content' => $content,
             'is_published' => $isPublished,
-        ];
+        ], Seo::fromPost());
 
-        $uploadResult = $this->handleFeaturedImageUpload($redirectBack);
-        if ($uploadResult !== null) {
-            $data['featured_image'] = $uploadResult;
+        $image = $this->handleUpload('admin/articles/edit', ['id' => (string) $id]);
+        if ($image !== null) {
+            $data['featured_image'] = $image;
         }
 
-        if ($this->articleModel->update((int) $id, $data)) {
+        if ($this->articleModel->update($id, $data)) {
+            $this->audit('update', 'articles', $id, $title);
             $_SESSION['success_msg'] = 'Artigo atualizado com sucesso!';
-            $this->redirect('/admin/articles');
+            $this->redirect('admin/articles');
         }
 
         $_SESSION['error_msg'] = 'Erro ao atualizar no banco de dados.';
-        $this->redirect($redirectBack);
+        $this->redirect('admin/articles/edit', ['id' => (string) $id]);
     }
 
-    /**
-     * Endpoint API (AJAX) para gerar conteúdo com Gemini IA.
-     */
     public function generateAiContent(): void
     {
-        header('Content-Type: application/json; charset=UTF-8');
-
-        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
-            http_response_code(405);
-            echo json_encode(['success' => false, 'message' => 'Método não permitido']);
-            exit;
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            $this->json(['success' => false, 'message' => 'Método não permitido'], 405);
         }
 
         $input = json_decode((string) file_get_contents('php://input'), true);
-        $csrfHeader = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? null;
-        $csrfToken = is_string($csrfHeader) ? $csrfHeader : ($input['csrf_token'] ?? null);
+        $topic = Input::string($input['topic'] ?? '');
 
-        if (!Security::verifyCsrf(is_string($csrfToken) ? $csrfToken : null)) {
-            http_response_code(403);
-            echo json_encode(['success' => false, 'message' => 'Token CSRF inválido ou sessão expirada']);
-            exit;
-        }
-
-        $topic = Security::sanitizeText($input['topic'] ?? '', 250);
         if ($topic === '') {
-            http_response_code(400);
-            echo json_encode(['success' => false, 'message' => 'Tema não fornecido']);
-            exit;
+            $this->json(['success' => false, 'message' => 'Tema não fornecido'], 422);
         }
 
-        $gemini = new GeminiAIService();
-        $content = $gemini->generateArticleContent($topic);
-
-        if ($content !== null) {
-            echo json_encode(['success' => true, 'content' => $content]);
-        } else {
-            http_response_code(502);
-            echo json_encode(['success' => false, 'message' => 'Falha ao conectar com a IA']);
+        $content = (new GeminiAIService())->generateArticleContent($topic);
+        if ($content) {
+            $this->json(['success' => true, 'content' => $content]);
         }
-        exit;
+
+        $this->json(['success' => false, 'message' => 'Falha ao conectar com a IA'], 502);
     }
 
-    /**
-     * Exclui um artigo (protegido por autenticação e CSRF).
-     */
     public function delete(): void
     {
-        $this->verifyCsrfOrRedirect('/admin/articles', 'error_msg');
+        $this->assertCsrf();
+        $id = Input::int($_POST['id'] ?? $_GET['id'] ?? null);
 
-        $id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
         if ($id) {
-            $this->articleModel->delete((int) $id);
+            $this->articleModel->delete($id);
+            $this->audit('delete', 'articles', $id);
             $_SESSION['success_msg'] = 'Artigo removido com sucesso!';
         }
 
-        $this->redirect('/admin/articles');
+        $this->redirect('admin/articles');
     }
 
-    /**
-     * Processa upload de imagem de destaque com mensagens amigáveis.
-     */
-    private function handleFeaturedImageUpload(string $redirectOnError): ?string
+    private function handleUpload(string $failPath, array $query = []): ?string
     {
         if (!isset($_FILES['featured_image']) || $_FILES['featured_image']['error'] === UPLOAD_ERR_NO_FILE) {
             return null;
         }
 
-        $errCode = (int) $_FILES['featured_image']['error'];
-        if ($errCode === UPLOAD_ERR_INI_SIZE || $errCode === UPLOAD_ERR_FORM_SIZE) {
+        if ($_FILES['featured_image']['error'] === UPLOAD_ERR_INI_SIZE) {
             $_SESSION['error_msg'] = 'A imagem excede o limite de upload do servidor.';
-            $this->redirect($redirectOnError);
+            $this->redirect($failPath, $query);
         }
 
-        if ($errCode !== UPLOAD_ERR_OK) {
-            $_SESSION['error_msg'] = 'Erro ao fazer upload da imagem. Código: ' . $errCode;
-            $this->redirect($redirectOnError);
+        if ($_FILES['featured_image']['error'] !== UPLOAD_ERR_OK) {
+            $_SESSION['error_msg'] = 'Erro no upload da imagem. Código: ' . $_FILES['featured_image']['error'];
+            $this->redirect($failPath, $query);
         }
 
-        $uploadService = new ImageUploadService();
-        $imagePath = $uploadService->upload($_FILES['featured_image']);
-
-        if ($imagePath === false) {
+        $imagePath = (new ImageUploadService())->upload($_FILES['featured_image']);
+        if (!$imagePath) {
             if (empty($_SESSION['error_msg'])) {
                 $_SESSION['error_msg'] = 'Erro ao processar a imagem de destaque.';
             }
-            $this->redirect($redirectOnError);
+            $this->redirect($failPath, $query);
         }
 
-        return (string) $imagePath;
+        return $imagePath;
     }
 }

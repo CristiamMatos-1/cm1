@@ -1,104 +1,100 @@
 <?php
-use Core\Security;
-use Core\Url;
-
-$adminActive = 'users';
-$adminHeading = 'Gerenciar Usuários';
-require dirname(__DIR__) . '/layout/header.php';
+$currentNav = 'users';
+$pageHeading = 'Gerenciar Usuários';
+require dirname(__DIR__) . '/partials/header.php';
 ?>
 
-<div class="flex flex-wrap justify-between items-center gap-3 mb-6">
-    <h2 class="text-lg font-medium app-text-secondary">Lista de Usuários</h2>
-    <a href="<?= Security::e(Url::to('/admin/users/create')) ?>" class="app-btn-primary px-4 py-2 rounded-md shadow-sm text-sm font-semibold inline-flex items-center gap-2">
-        <i class="fa-solid fa-plus" aria-hidden="true"></i>
-        <span>Novo Usuário</span>
+<div class="flex justify-between items-center mb-6">
+    <h3 class="text-gray-700 text-lg font-medium">Lista de Usuários</h3>
+    <a href="<?= url('admin/users/create') ?>" class="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 shadow flex items-center gap-2">
+        <i class="fa-solid fa-plus"></i> <span class="hidden sm:inline">Novo Usuário</span>
     </a>
 </div>
 
 <?php if (!empty($msg)): ?>
-    <div class="app-alert-success p-4 mb-6 rounded text-sm" role="alert">
-        <p><?= Security::e($msg) ?></p>
-    </div>
+    <div class="bg-green-100 border-l-4 border-green-500 text-green-700 p-4 mb-6" role="alert"><p><?= e($msg) ?></p></div>
 <?php endif; ?>
-
 <?php if (!empty($error)): ?>
-    <div class="app-alert-danger p-4 mb-6 rounded text-sm" role="alert">
-        <p><?= Security::e($error) ?></p>
-    </div>
+    <div class="bg-red-100 border-l-4 border-red-500 text-red-700 p-4 mb-6" role="alert"><p><?= e($error) ?></p></div>
 <?php endif; ?>
 
-<!-- Desktop Table -->
-<div class="hidden md:block app-card rounded-lg overflow-hidden">
-    <table class="min-w-full divide-y app-border">
-        <thead class="app-table-head">
+<div class="hidden md:block bg-white shadow-sm rounded-lg overflow-hidden border border-gray-200">
+    <table class="min-w-full divide-y divide-gray-200">
+        <thead class="bg-gray-50">
             <tr>
-                <th scope="col" class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider">ID</th>
-                <th scope="col" class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider">Nome</th>
-                <th scope="col" class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider">E-mail</th>
-                <th scope="col" class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider">Criado em</th>
-                <th scope="col" class="px-6 py-3 text-right text-xs font-semibold uppercase tracking-wider">Ações</th>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">ID</th>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Nome</th>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">E-mail</th>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Criado em</th>
+                <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Ações</th>
             </tr>
         </thead>
-        <tbody class="app-table-body divide-y app-border">
-            <?php if (empty($users)): ?>
-                <tr>
-                    <td colspan="5" class="px-6 py-8 text-sm app-text-muted text-center">Nenhum usuário encontrado.</td>
+        <tbody class="bg-white divide-y divide-gray-200">
+            <?php foreach ($users as $user): ?>
+                <tr class="hover:bg-gray-50">
+                    <td class="px-6 py-4 text-sm text-gray-500">#<?= e((string) $user['id']) ?></td>
+                    <td class="px-6 py-4 text-sm font-medium text-gray-900"><?= e($user['name']) ?></td>
+                    <td class="px-6 py-4 text-sm text-gray-500"><?= e($user['email']) ?></td>
+                    <td class="px-6 py-4 text-sm text-gray-500"><?= date('d/m/Y', strtotime($user['created_at'])) ?></td>
+                    <td class="px-6 py-4 text-right text-sm font-medium space-x-2">
+                        <a href="<?= url('admin/users/edit', ['id' => $user['id']]) ?>" class="text-blue-600 hover:text-blue-900">Editar</a>
+                        <?php
+                        $email = (string) ($user['email'] ?? '');
+                        $isAnon = str_starts_with($email, 'anonimizado-') && str_ends_with($email, '@invalid.local');
+                        ?>
+                        <?php if (!$isAnon): ?>
+                        <form action="<?= url('admin/users/anonymize') ?>" method="POST" class="inline" onsubmit="return confirm('Anonimizar dados deste usuário (LGPD)? Nome e e-mail serão removidos.');">
+                            <?= csrf_field() ?>
+                            <input type="hidden" name="id" value="<?= e((string) $user['id']) ?>">
+                            <button type="submit" class="text-amber-600 hover:text-amber-800">Anonimizar</button>
+                        </form>
+                        <?php else: ?>
+                            <span class="text-xs text-gray-400">Anonimizado</span>
+                        <?php endif; ?>
+                        <form action="<?= url('admin/users/delete') ?>" method="POST" class="inline" onsubmit="return confirm('Tem certeza que deseja excluir este usuário?');">
+                            <?= csrf_field() ?>
+                            <input type="hidden" name="id" value="<?= e((string) $user['id']) ?>">
+                            <button type="submit" class="text-red-600 hover:text-red-900">Excluir</button>
+                        </form>
+                    </td>
                 </tr>
-            <?php else: ?>
-                <?php foreach ($users as $user): ?>
-                    <tr class="app-table-row">
-                        <td class="px-6 py-4 whitespace-nowrap text-sm app-text-muted">#<?= (int) $user['id'] ?></td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm font-medium app-text-primary"><?= Security::e($user['name']) ?></td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm app-text-muted"><?= Security::e($user['email']) ?></td>
-                        <td class="px-6 py-4 whitespace-nowrap text-sm app-text-muted"><?= Security::e(date('d/m/Y', strtotime($user['created_at']))) ?></td>
-                        <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                            <a href="<?= Security::e(Url::to('/admin/users/edit') . '?id=' . (int) $user['id']) ?>"
-                               class="inline-flex items-center app-badge-soft px-3 py-1 rounded mr-2 hover:opacity-85 transition">
-                                <i class="fa-solid fa-edit mr-1" aria-hidden="true"></i> Editar
-                            </a>
-                            <a href="<?= Security::e(Url::to('/admin/users/delete') . '?id=' . (int) $user['id'] . '&csrf_token=' . urlencode(Security::csrfToken())) ?>"
-                               data-confirm-message="Tem certeza que deseja excluir este usuário?"
-                               class="inline-flex items-center app-badge-danger px-3 py-1 rounded hover:opacity-85 transition">
-                                <i class="fa-solid fa-trash mr-1" aria-hidden="true"></i> Excluir
-                            </a>
-                        </td>
-                    </tr>
-                <?php endforeach; ?>
+            <?php endforeach; ?>
+            <?php if (empty($users)): ?>
+                <tr><td colspan="5" class="px-6 py-4 text-sm text-gray-500 text-center">Nenhum usuário encontrado.</td></tr>
             <?php endif; ?>
         </tbody>
     </table>
 </div>
 
-<!-- Mobile Cards -->
 <div class="md:hidden space-y-4">
-    <?php if (empty($users)): ?>
-        <div class="app-card rounded-lg p-6 text-center app-text-muted">
-            Nenhum usuário encontrado.
-        </div>
-    <?php else: ?>
-        <?php foreach ($users as $user): ?>
-            <div class="app-card rounded-lg p-4">
-                <div class="flex justify-between items-start mb-2">
-                    <h3 class="text-lg font-bold app-text-primary"><?= Security::e($user['name']) ?></h3>
-                    <span class="text-xs app-text-muted app-surface-muted px-2 py-1 rounded">#<?= (int) $user['id'] ?></span>
-                </div>
-                <p class="text-sm app-text-secondary mb-1"><i class="fa-solid fa-envelope mr-1" aria-hidden="true"></i> <?= Security::e($user['email']) ?></p>
-                <p class="text-sm app-text-muted mb-4"><i class="fa-solid fa-calendar mr-1" aria-hidden="true"></i> Criado: <?= Security::e(date('d/m/Y', strtotime($user['created_at']))) ?></p>
-
-                <div class="flex gap-2 border-t app-border pt-3">
-                    <a href="<?= Security::e(Url::to('/admin/users/edit') . '?id=' . (int) $user['id']) ?>"
-                       class="flex-1 app-badge-soft text-center py-2 rounded-md font-medium text-sm transition hover:opacity-85">
-                        <i class="fa-solid fa-edit mr-1" aria-hidden="true"></i> Editar
-                    </a>
-                    <a href="<?= Security::e(Url::to('/admin/users/delete') . '?id=' . (int) $user['id'] . '&csrf_token=' . urlencode(Security::csrfToken())) ?>"
-                       data-confirm-message="Tem certeza que deseja excluir este usuário?"
-                       class="flex-1 app-badge-danger text-center py-2 rounded-md font-medium text-sm transition hover:opacity-85">
-                        <i class="fa-solid fa-trash mr-1" aria-hidden="true"></i> Excluir
-                    </a>
-                </div>
+    <?php foreach ($users as $user): ?>
+        <div class="bg-white shadow rounded-lg p-4 border border-gray-200">
+            <div class="flex justify-between items-start mb-2">
+                <h4 class="text-lg font-bold text-gray-900"><?= e($user['name']) ?></h4>
+                <span class="text-xs text-gray-500 bg-gray-100 px-2 py-1 rounded">#<?= e((string) $user['id']) ?></span>
             </div>
-        <?php endforeach; ?>
-    <?php endif; ?>
+            <p class="text-sm text-gray-600 mb-1"><?= e($user['email']) ?></p>
+            <div class="flex flex-wrap gap-2 border-t pt-3">
+                <a href="<?= url('admin/users/edit', ['id' => $user['id']]) ?>" class="flex-1 bg-blue-50 text-blue-600 text-center py-2 rounded-md">Editar</a>
+                <?php
+                $email = (string) ($user['email'] ?? '');
+                $isAnon = str_starts_with($email, 'anonimizado-') && str_ends_with($email, '@invalid.local');
+                ?>
+                <?php if (!$isAnon): ?>
+                <form action="<?= url('admin/users/anonymize') ?>" method="POST" class="flex-1" onsubmit="return confirm('Anonimizar dados deste usuário (LGPD)?');">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="id" value="<?= e((string) $user['id']) ?>">
+                    <button type="submit" class="w-full bg-amber-50 text-amber-700 py-2 rounded-md">Anonimizar</button>
+                </form>
+                <?php endif; ?>
+                <form action="<?= url('admin/users/delete') ?>" method="POST" class="flex-1" onsubmit="return confirm('Tem certeza que deseja excluir?');">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="id" value="<?= e((string) $user['id']) ?>">
+                    <button type="submit" class="w-full bg-red-50 text-red-600 py-2 rounded-md">Excluir</button>
+                </form>
+            </div>
+        </div>
+    <?php endforeach; ?>
 </div>
 
-<?php require dirname(__DIR__) . '/layout/footer.php'; ?>
+<?php require dirname(__DIR__) . '/partials/footer.php'; ?>

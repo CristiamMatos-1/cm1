@@ -1,22 +1,20 @@
 <?php
 
-declare(strict_types=1);
-
 namespace Controllers;
 
+use Core\Auth;
 use Core\Controller;
-use Core\Security;
+use Core\Csrf;
+use Core\Input;
 use Models\User;
+use Throwable;
 
 class AuthController extends Controller
 {
-    /**
-     * Exibe a tela de login.
-     */
     public function login(): void
     {
-        if (!empty($_SESSION['user_id'])) {
-            $this->redirect('/admin');
+        if (Auth::check()) {
+            $this->redirect('admin');
         }
 
         $error = $_SESSION['login_error'] ?? null;
@@ -28,61 +26,45 @@ class AuthController extends Controller
         ]);
     }
 
-    /**
-     * Processa a tentativa de login (POST).
-     */
     public function authenticate(): void
     {
-        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
-            $this->redirect('/login');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            $this->redirect('login');
         }
 
-        $this->verifyCsrfOrRedirect('/login', 'login_error');
+        if (!Csrf::validate($_POST['csrf_token'] ?? null)) {
+            $_SESSION['login_error'] = 'Sessão expirada ou requisição inválida.';
+            $this->redirect('login');
+        }
 
-        $email = filter_input(INPUT_POST, 'email', FILTER_VALIDATE_EMAIL);
+        $email = Input::email($_POST['email'] ?? '');
         $password = (string) ($_POST['password'] ?? '');
 
-        if (!$email || $password === '') {
-            $_SESSION['login_error'] = 'Informe um e-mail válido e sua senha.';
-            $this->redirect('/login');
+        if ($email === '' || $password === '') {
+            $_SESSION['login_error'] = 'Preencha todos os campos.';
+            $this->redirect('login');
         }
 
-        $userModel = new User();
-        $user = $userModel->authenticate((string) $email, $password);
+        try {
+            $user = (new User())->authenticate($email, $password);
+        } catch (Throwable $e) {
+            error_log('Login falhou: ' . $e->getMessage());
+            $_SESSION['login_error'] = 'Não foi possível autenticar. Tente novamente.';
+            $this->redirect('login');
+        }
 
         if ($user) {
-            session_regenerate_id(true);
-            $_SESSION['user_id'] = (int) $user['id'];
-            $_SESSION['user_name'] = (string) $user['name'];
-            $_SESSION['user_email'] = (string) $user['email'];
-            $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-
-            $this->redirect('/admin');
+            Auth::login($user);
+            $this->redirect('admin');
         }
 
         $_SESSION['login_error'] = 'E-mail ou senha incorretos.';
-        $this->redirect('/login');
+        $this->redirect('login');
     }
 
-    /**
-     * Encerra a sessão de forma segura (invalida cookie).
-     */
     public function logout(): void
     {
-        $_SESSION = [];
-        if (ini_get('session.use_cookies')) {
-            $params = session_get_cookie_params();
-            setcookie(
-                session_name(),
-                '',
-                time() - 42000,
-                $params['path'],
-                $params['domain'],
-                (bool) $params['secure'],
-                (bool) $params['httponly']
-            );
-        }
-        session_destroy();
-        $this->redirect('/login');
+        Auth::logout();
+        $this->redirect('login');
     }
 }

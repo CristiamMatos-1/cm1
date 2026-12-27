@@ -1,64 +1,79 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-BASE_URL="${1:-https://devsolutio.com.br/cm1}"
+BASE_URL="${1:-https://cristiammatos.teo.br}"
 BASE_URL="${BASE_URL%/}"
 
-echo "=== [ISO 9001 & 25020] Smoke Test em Produção: ${BASE_URL} ==="
+echo "=== Smoke Test de Produção: ${BASE_URL} ==="
 
-FAILURES=0
+FAILS=0
 
 check_status() {
     local path="$1"
     local expected="$2"
     local code
-    code="$(curl -sS -o /dev/null -w '%{http_code}' -m 15 "${BASE_URL}${path}")"
+    code="$(curl -sS -o /dev/null -w '%{http_code}' -L --max-time 15 "${BASE_URL}${path}")"
     if [ "$code" = "$expected" ]; then
-        echo "  [OK] GET ${path} -> HTTP ${code}"
+        echo "  [OK]   ${path} -> HTTP ${code}"
     else
-        echo "  [FAIL] GET ${path} -> HTTP ${code} (esperado: ${expected})"
-        FAILURES=$((FAILURES + 1))
+        echo "  [FAIL] ${path} -> HTTP ${code} (esperado ${expected})"
+        FAILS=$((FAILS + 1))
+    fi
+}
+
+check_contains() {
+    local path="$1"
+    local needle="$2"
+    local desc="$3"
+    local body
+    body="$(curl -sS -L --max-time 15 "${BASE_URL}${path}")"
+    if printf '%s' "$body" | grep -qF -- "$needle"; then
+        echo "  [OK]   ${path} contém ${desc}"
+    else
+        echo "  [FAIL] ${path} NÃO contém ${desc} (${needle})"
+        FAILS=$((FAILS + 1))
     fi
 }
 
 check_status "/" "200"
 check_status "/materias" "200"
+check_status "/suporte" "200"
 check_status "/login" "200"
 check_status "/health" "200"
+check_status "/sitemap.xml" "200"
+check_status "/robots.txt" "200"
 check_status "/Public/assets/css/theme.css" "200"
 check_status "/Public/assets/js/theme.js" "200"
-check_status "/rota-inexistente-smoke-test" "404"
+check_status "/rota-inexistente-smoke-check" "404"
 
-# Segurança: .env não pode retornar 200
-ENV_CODE="$(curl -sS -o /dev/null -w '%{http_code}' -m 15 "${BASE_URL}/.env")"
+# Arquivos internos não podem ser expostos (403 ou 404)
+ENV_CODE="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "${BASE_URL}/.env")"
 if [ "$ENV_CODE" = "403" ] || [ "$ENV_CODE" = "404" ]; then
-    echo "  [OK] GET /.env bloqueado -> HTTP ${ENV_CODE}"
+    echo "  [OK]   /.env bloqueado (HTTP ${ENV_CODE})"
 else
-    echo "  [FAIL] GET /.env retornou HTTP ${ENV_CODE} (esperado 403 ou 404)"
-    FAILURES=$((FAILURES + 1))
+    echo "  [FAIL] /.env acessível (HTTP ${ENV_CODE})"
+    FAILS=$((FAILS + 1))
 fi
 
-# Conteúdo do tema Light/Dark na home
-HOME_HTML="$(curl -sS -m 15 "${BASE_URL}/")"
-if echo "$HOME_HTML" | grep -q 'data-theme-toggle' && echo "$HOME_HTML" | grep -q 'cm1_theme_preference'; then
-    echo "  [OK] Markup do toggle Light/Dark e persistência detectados na home."
-else
-    echo "  [FAIL] Toggle Light/Dark não detectado no HTML da home."
-    FAILURES=$((FAILURES + 1))
-fi
+check_contains "/" "data-theme-toggle" "botão de alternância de tema"
+check_contains "/" "theme.css" "folha de tokens semânticos"
+check_contains "/" "theme.js" "controlador JS do tema"
+check_contains "/health" '"status":"ok"' "status saudável em /health"
 
-# Cabeçalhos de segurança
-HEADERS="$(curl -sS -D - -o /dev/null -m 15 "${BASE_URL}/")"
-if echo "$HEADERS" | grep -qi 'x-content-type-options: nosniff'; then
-    echo "  [OK] Cabeçalho X-Content-Type-Options: nosniff presente."
-else
-    echo "  [FAIL] Cabeçalho X-Content-Type-Options ausente."
-    FAILURES=$((FAILURES + 1))
-fi
+# Verifica cabeçalhos HTTP de segurança
+HEADERS="$(curl -sSI --max-time 15 "${BASE_URL}/")"
+for h in "x-content-type-options" "x-frame-options" "referrer-policy"; do
+    if printf '%s' "$HEADERS" | grep -qi "$h"; then
+        echo "  [OK]   Header presente: ${h}"
+    else
+        echo "  [FAIL] Header ausente: ${h}"
+        FAILS=$((FAILS + 1))
+    fi
+done
 
-if [ "$FAILURES" -gt 0 ]; then
-    echo "FALHA: ${FAILURES} verificação(ões) falharam no smoke test."
+if [ "$FAILS" -gt 0 ]; then
+    echo "FALHA: Smoke test encontrou ${FAILS} problema(s)."
     exit 1
 fi
 
-echo "OK: Smoke test concluído com sucesso!"
+echo "OK: Smoke test de produção aprovado!"

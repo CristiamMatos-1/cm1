@@ -1,143 +1,121 @@
 <?php
 
-declare(strict_types=1);
-
 namespace Models;
 
-use Config\Database;
+use Core\Model;
 use PDO;
+use Throwable;
 
-class Article
+class Article extends Model
 {
-    private PDO $db;
-
-    public function __construct()
+    public function getAll(): array
     {
-        $this->db = Database::getInstance()->getConnection();
+        $stmt = $this->db->query('
+            SELECT a.*, u.name as author_name
+            FROM articles a
+            LEFT JOIN users u ON a.author_id = u.id
+            ORDER BY a.created_at DESC
+        ');
+        return $stmt->fetchAll() ?: [];
     }
 
-    /**
-     * Conta o total de artigos cadastrados.
-     */
     public function countAll(): int
     {
         try {
             return (int) $this->db->query('SELECT COUNT(*) FROM articles')->fetchColumn();
-        } catch (\PDOException $e) {
+        } catch (Throwable $e) {
             return 0;
         }
     }
 
-    /**
-     * Busca todos os artigos.
-     */
-    public function getAll(): array
-    {
-        try {
-            $stmt = $this->db->query(
-                'SELECT a.*, u.name as author_name
-                 FROM articles a
-                 LEFT JOIN users u ON a.author_id = u.id
-                 ORDER BY a.created_at DESC'
-            );
-            return $stmt ? $stmt->fetchAll() : [];
-        } catch (\PDOException $e) {
-            error_log('Models\\Article::getAll erro: ' . $e->getMessage());
-            return [];
-        }
-    }
-
-    /**
-     * Busca artigos publicados (para o Frontend).
-     */
     public function getPublished(int $limit = 10): array
     {
         try {
-            $stmt = $this->db->prepare(
-                'SELECT a.*, u.name as author_name
-                 FROM articles a
-                 LEFT JOIN users u ON a.author_id = u.id
-                 WHERE a.is_published = 1
-                 ORDER BY a.created_at DESC
-                 LIMIT :limit'
-            );
-            $stmt->bindValue(':limit', max(1, $limit), PDO::PARAM_INT);
+            $stmt = $this->db->prepare('
+                SELECT a.*, u.name as author_name
+                FROM articles a
+                LEFT JOIN users u ON a.author_id = u.id
+                WHERE a.is_published = 1
+                ORDER BY a.created_at DESC
+                LIMIT :limit
+            ');
+            $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
             $stmt->execute();
-            return $stmt->fetchAll();
-        } catch (\PDOException $e) {
-            error_log('Models\\Article::getPublished erro: ' . $e->getMessage());
+            return $stmt->fetchAll() ?: [];
+        } catch (Throwable $e) {
             return [];
         }
     }
 
-    /**
-     * Busca um artigo pelo ID.
-     */
     public function findById(int $id): ?array
     {
-        $stmt = $this->db->prepare('SELECT * FROM articles WHERE id = :id LIMIT 1');
+        $stmt = $this->db->prepare('SELECT * FROM articles WHERE id = :id');
         $stmt->bindValue(':id', $id, PDO::PARAM_INT);
         $stmt->execute();
-
         $result = $stmt->fetch();
         return $result ?: null;
     }
 
-    /**
-     * Busca um artigo pelo Slug (para o Frontend).
-     */
     public function findBySlug(string $slug): ?array
     {
-        $stmt = $this->db->prepare(
-            'SELECT a.*, u.name as author_name
-             FROM articles a
-             LEFT JOIN users u ON a.author_id = u.id
-             WHERE a.slug = :slug AND a.is_published = 1
-             LIMIT 1'
-        );
+        $stmt = $this->db->prepare('
+            SELECT a.*, u.name as author_name
+            FROM articles a
+            LEFT JOIN users u ON a.author_id = u.id
+            WHERE a.slug = :slug AND a.is_published = 1
+        ');
         $stmt->bindValue(':slug', $slug, PDO::PARAM_STR);
         $stmt->execute();
-
         $result = $stmt->fetch();
         return $result ?: null;
     }
 
-    /**
-     * Cria um novo artigo.
-     */
     public function create(array $data): int
     {
-        $slug = $data['slug'] ?? $this->generateSlug((string) $data['title']);
-
-        $stmt = $this->db->prepare(
-            'INSERT INTO articles (title, slug, content, featured_image, is_published, author_id)
-             VALUES (:title, :slug, :content, :featured_image, :is_published, :author_id)'
-        );
+        $stmt = $this->db->prepare('
+            INSERT INTO articles (
+                title, slug, content, featured_image, is_published, author_id,
+                meta_title, meta_description, meta_keywords
+            ) VALUES (
+                :title, :slug, :content, :featured_image, :is_published, :author_id,
+                :meta_title, :meta_description, :meta_keywords
+            )
+        ');
 
         $stmt->execute([
             ':title' => $data['title'],
-            ':slug' => $slug,
+            ':slug' => $this->uniqueSlug($data['title']),
             ':content' => $data['content'],
             ':featured_image' => $data['featured_image'] ?? null,
-            ':is_published' => (int) ($data['is_published'] ?? 0),
-            ':author_id' => (int) $data['author_id'],
+            ':is_published' => $data['is_published'] ?? 0,
+            ':author_id' => $data['author_id'],
+            ':meta_title' => $data['meta_title'] ?? '',
+            ':meta_description' => $data['meta_description'] ?? '',
+            ':meta_keywords' => $data['meta_keywords'] ?? '',
         ]);
 
         return (int) $this->db->lastInsertId();
     }
 
-    /**
-     * Atualiza um artigo existente.
-     */
     public function update(int $id, array $data): bool
     {
-        $query = 'UPDATE articles SET title = :title, slug = :slug, content = :content, is_published = :is_published';
+        $current = $this->findById($id);
+        $slug = $current['slug'] ?? $this->uniqueSlug($data['title'], $id);
+        if ($current && $current['title'] !== $data['title']) {
+            $slug = $this->uniqueSlug($data['title'], $id);
+        }
+
+        $query = 'UPDATE articles SET title = :title, slug = :slug, content = :content, is_published = :is_published,
+            meta_title = :meta_title, meta_description = :meta_description, meta_keywords = :meta_keywords';
         $params = [
             ':id' => $id,
             ':title' => $data['title'],
-            ':slug' => $data['slug'] ?? $this->generateSlug((string) $data['title']),
+            ':slug' => $slug,
             ':content' => $data['content'],
-            ':is_published' => (int) ($data['is_published'] ?? 0),
+            ':is_published' => $data['is_published'] ?? 0,
+            ':meta_title' => $data['meta_title'] ?? '',
+            ':meta_description' => $data['meta_description'] ?? '',
+            ':meta_keywords' => $data['meta_keywords'] ?? '',
         ];
 
         if (isset($data['featured_image'])) {
@@ -146,14 +124,10 @@ class Article
         }
 
         $query .= ' WHERE id = :id';
-
         $stmt = $this->db->prepare($query);
         return $stmt->execute($params);
     }
 
-    /**
-     * Exclui um artigo.
-     */
     public function delete(int $id): bool
     {
         $stmt = $this->db->prepare('DELETE FROM articles WHERE id = :id');
@@ -161,27 +135,32 @@ class Article
         return $stmt->execute();
     }
 
-    /**
-     * Gera um slug amigável para URL baseado no título com fallback seguro caso iconv falhe.
-     */
-    public function generateSlug(string $string): string
+    private function uniqueSlug(string $title, ?int $ignoreId = null): string
     {
-        $slug = (string) preg_replace('~[^\pL\d]+~u', '-', $string);
-        if (function_exists('iconv')) {
-            $transliterated = @iconv('utf-8', 'us-ascii//TRANSLIT//IGNORE', $slug);
-            if ($transliterated !== false) {
-                $slug = $transliterated;
-            }
-        }
-        $slug = (string) preg_replace('~[^-\w]+~', '', $slug);
-        $slug = trim($slug, '-');
-        $slug = (string) preg_replace('~-+~', '-', $slug);
-        $slug = strtolower($slug);
+        $base = $this->slugify($title);
+        $slug = $base;
+        $i = 2;
 
-        if ($slug === '') {
-            $slug = 'artigo';
+        while ($this->slugExists($slug, $ignoreId)) {
+            $slug = $base . '-' . $i;
+            $i++;
         }
 
-        return $slug . '-' . substr(bin2hex(random_bytes(3)), 0, 4);
+        return $slug;
+    }
+
+    private function slugExists(string $slug, ?int $ignoreId = null): bool
+    {
+        $sql = 'SELECT id FROM articles WHERE slug = :slug';
+        if ($ignoreId !== null) {
+            $sql .= ' AND id != :id';
+        }
+        $stmt = $this->db->prepare($sql);
+        $stmt->bindValue(':slug', $slug, PDO::PARAM_STR);
+        if ($ignoreId !== null) {
+            $stmt->bindValue(':id', $ignoreId, PDO::PARAM_INT);
+        }
+        $stmt->execute();
+        return (bool) $stmt->fetch();
     }
 }

@@ -4,182 +4,199 @@ declare(strict_types=1);
 
 namespace Controllers;
 
+use Config\App;
+use Config\Database;
 use Core\Controller;
-use Core\Security;
-use Core\Services\YouTubeService;
-use Core\Url;
+use Core\HtmlContent;
+use Core\Seo;
+use Core\Services\HomeVideoService;
+use Core\Services\SiteContextService;
 use Models\Article;
+use Models\Banner;
 use Models\Page;
 use Models\Setting;
+use Throwable;
 
 class HomeController extends Controller
 {
+    private SiteContextService $siteContext;
+
+    public function __construct()
+    {
+        $this->siteContext = new SiteContextService();
+    }
+
+    public function index(): void
+    {
+        $settings = new Setting();
+        $articles = [];
+        try {
+            $articles = (new Article())->getPublished(3);
+        } catch (Throwable $e) {
+            $articles = [];
+        }
+
+        $homeVideo = (new HomeVideoService($settings))->forHomepage();
+        $banners = [];
+        try {
+            $banners = (new Banner())->getActive();
+        } catch (Throwable $e) {
+            $banners = [];
+        }
+
+        $newsPages = [];
+        try {
+            $newsPages = (new Page())->getPublishedFor(Page::PLACE_NEWS);
+        } catch (Throwable $e) {
+            $newsPages = [];
+        }
+
+        $company = $settings->get('company_name', 'Cristiam Matos');
+        $heroSubtitle = $settings->get('hero_subtitle', '');
+        $homeTitle = $company;
+
+        $this->render('home/index', array_merge($this->siteContext->layoutData(), [
+            'title' => $homeTitle,
+            'seo' => [
+                'title' => $homeTitle,
+                'description' => $heroSubtitle,
+                'keywords' => '',
+            ],
+            'canonicalUrl' => App::absoluteUrl(''),
+            'banners' => $banners,
+            'articles' => $articles,
+            'newsPages' => $newsPages,
+            'heroTitle' => $settings->get('hero_title', ''),
+            'heroSubtitle' => $heroSubtitle,
+            'heroBtn1Text' => $settings->get('hero_btn1_text', ''),
+            'heroBtn1Link' => $settings->get('hero_btn1_link', url('pagina', ['slug' => 'sobre-a-empresa'])),
+            'heroBtn2Text' => $settings->get('hero_btn2_text', ''),
+            'heroBtn2Link' => $settings->get('hero_btn2_link', '#servicos'),
+            'articlesSectionTitle' => $settings->get('articles_section_title', 'Nossas Últimas Matérias'),
+            'newsSectionTitle' => $settings->get('news_section_title', ''),
+            'homeVideo' => $homeVideo,
+        ]));
+    }
+
+    public function page(): void
+    {
+        $slug = trim((string) ($_GET['slug'] ?? ''));
+        if ($slug === '') {
+            $this->renderNotFound('/pagina');
+            return;
+        }
+
+        $page = (new Page())->findBySlug($slug);
+        if (!$page) {
+            $this->renderNotFound('/pagina?slug=' . $slug);
+            return;
+        }
+
+        $company = (new Setting())->get('company_name', 'Cristiam Matos');
+        $fallbackTitle = $page['title'] . ' - ' . $company;
+        $fallbackDesc = HtmlContent::excerpt((string) ($page['content'] ?? ''), 160);
+
+        $this->render('home/page', array_merge($this->siteContext->layoutData(), [
+            'title' => $fallbackTitle,
+            'pageTitle' => $page['title'],
+            'content' => $page['content'],
+            'seo' => Seo::resolve($page, $fallbackTitle, $fallbackDesc),
+            'canonicalUrl' => App::absoluteUrl('pagina', ['slug' => $page['slug']]),
+        ]));
+    }
+
+    public function materias(): void
+    {
+        $articles = [];
+        try {
+            $articles = (new Article())->getPublished(100);
+        } catch (Throwable $e) {
+            $articles = [];
+        }
+
+        $company = (new Setting())->get('company_name', 'Cristiam Matos');
+        $pageTitle = 'Matérias - ' . $company;
+
+        $this->render('home/materias', array_merge($this->siteContext->layoutData(), [
+            'title' => $pageTitle,
+            'seo' => [
+                'title' => $pageTitle,
+                'description' => 'Acompanhe artigos, reflexões e novidades de ' . $company . '.',
+                'keywords' => 'matérias, artigos, novidades',
+            ],
+            'canonicalUrl' => App::absoluteUrl('materias'),
+            'articles' => $articles,
+        ]));
+    }
+
+    public function artigo(): void
+    {
+        $slug = trim((string) ($_GET['slug'] ?? ''));
+        if ($slug === '') {
+            $this->renderNotFound('/artigo');
+            return;
+        }
+
+        $article = (new Article())->findBySlug($slug);
+        if (!$article) {
+            $this->renderNotFound('/artigo?slug=' . $slug);
+            return;
+        }
+
+        $company = (new Setting())->get('company_name', 'Cristiam Matos');
+        $fallbackTitle = $article['title'] . ' - ' . $company;
+        $fallbackDesc = HtmlContent::excerpt((string) ($article['content'] ?? ''), 160);
+
+        $this->render('home/article', array_merge($this->siteContext->layoutData(), [
+            'title' => $fallbackTitle,
+            'article' => $article,
+            'seo' => Seo::resolve($article, $fallbackTitle, $fallbackDesc),
+            'canonicalUrl' => App::absoluteUrl('artigo', ['slug' => $article['slug']]),
+        ]));
+    }
+
     /**
-     * Endpoint leve de verificação de saúde para monitoramento e smoke tests.
+     * Endpoint de verificação de saúde operacional (RF-08 / ISO/IEC 25010 Confiabilidade).
      */
     public function health(): void
     {
-        header('Content-Type: application/json; charset=UTF-8');
-        header('Cache-Control: no-store');
+        $dbStatus = 'disconnected';
+        $driver = 'unknown';
+        $healthy = false;
 
-        $dbOk = true;
         try {
-            \Config\Database::getInstance()->getConnection()->query('SELECT 1');
-        } catch (\Throwable $e) {
-            $dbOk = false;
+            $db = Database::getInstance();
+            $driver = $db->getDriver();
+            if ($db->isConnected()) {
+                $db->getConnection()->query('SELECT 1')->fetchColumn();
+                $dbStatus = 'connected';
+                $healthy = true;
+            }
+        } catch (Throwable $e) {
+            error_log('Healthcheck DB falhou: ' . $e->getMessage());
         }
 
-        http_response_code($dbOk ? 200 : 503);
+        http_response_code($healthy ? 200 : 503);
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate');
+
         echo json_encode([
-            'status' => $dbOk ? 'ok' : 'degraded',
-            'app' => 'cm1',
-            'database' => $dbOk ? 'connected' : 'unavailable',
+            'status' => $healthy ? 'ok' : 'degraded',
+            'database' => $dbStatus,
+            'driver' => $driver,
             'timestamp' => gmdate('c'),
-        ], JSON_UNESCAPED_SLASHES);
+        ], JSON_UNESCAPED_UNICODE);
     }
 
-    /**
-     * Monta dados comuns de contato e WhatsApp para todas as páginas públicas.
-     */
-    private function getSharedPublicData(Setting $settingModel): array
+    private function renderNotFound(string $requestedPath): void
     {
-        $companyName = $settingModel->get('company_name', 'DevSolutio');
-        $whatsappNumber = preg_replace('/\D+/', '', $settingModel->get('whatsapp_number', '556799999999')) ?: '556799999999';
-        $whatsappMessage = $settingModel->get('whatsapp_message', 'Olá! Gostaria de mais informações sobre os serviços.');
-        $contactEmail = $settingModel->get('contact_email', 'contato@devsolutio.com.br');
-        $contactPhone = $settingModel->get('contact_phone', '(00) 0000-0000');
-
-        return [
-            'companyName' => $companyName,
-            'whatsappUrl' => 'https://wa.me/' . $whatsappNumber . '?text=' . urlencode($whatsappMessage),
-            'contactEmail' => $contactEmail,
-            'contactPhone' => $contactPhone,
-        ];
-    }
-
-    /**
-     * Página inicial do site.
-     */
-    public function index(): void
-    {
-        $settingModel = new Setting();
-        $shared = $this->getSharedPublicData($settingModel);
-
-        $ytService = new YouTubeService();
-        $latestVideoId = $ytService->getLatestVideoId();
-
-        $articleModel = new Article();
-        $latestArticles = $articleModel->getPublished(3);
-
-        $heroTitle = $settingModel->get('hero_title', 'Inovação e Tecnologia para o seu Negócio');
-        $heroSubtitle = $settingModel->get('hero_subtitle', 'Entregamos soluções de ponta, desenvolvimento de sistemas e infraestrutura moderna para impulsionar o seu sucesso no mundo digital.');
-
-        $this->render('home/index', [
-            'title' => $shared['companyName'] . ' - Soluções em Tecnologia',
-            'metaDescription' => $heroSubtitle,
-            'latestVideoId' => $latestVideoId,
-            'whatsappUrl' => $shared['whatsappUrl'],
-            'contactEmail' => $shared['contactEmail'],
-            'contactPhone' => $shared['contactPhone'],
-            'articles' => $latestArticles,
-            'heroTitle' => $heroTitle,
-            'heroSubtitle' => $heroSubtitle,
-            'heroBtn1Text' => $settingModel->get('hero_btn1_text', 'Conheça a Empresa'),
-            'heroBtn1Link' => $settingModel->get('hero_btn1_link', Url::to('/pagina') . '?slug=sobre-a-empresa'),
-            'heroBtn2Text' => $settingModel->get('hero_btn2_text', 'Nossos Serviços'),
-            'heroBtn2Link' => $settingModel->get('hero_btn2_link', '#servicos'),
-            'articlesSectionTitle' => $settingModel->get('articles_section_title', 'Nossas Últimas Matérias'),
-            'newsSectionTitle' => $settingModel->get('news_section_title', 'Últimas Novidades'),
-            'youtubeSectionTitle' => $settingModel->get('youtube_section_title', 'Acompanhe nosso Canal'),
-            'youtubeSectionSubtitle' => $settingModel->get('youtube_section_subtitle', 'Fique por dentro das últimas tendências de tecnologia, tutoriais e novidades diretamente no nosso canal do YouTube.'),
-            'youtubeChannelId' => $settingModel->get('youtube_channel_id', ''),
-        ]);
-    }
-
-    /**
-     * Página dinâmica genérica.
-     */
-    public function page(): void
-    {
-        $slug = Security::sanitizeText($_GET['slug'] ?? '', 180);
-        if ($slug === '') {
-            $this->redirect('/');
-        }
-
-        $pageModel = new Page();
-        $page = $pageModel->findBySlug($slug);
-
-        if (!$page) {
-            http_response_code(404);
-            $this->render('errors/404');
+        http_response_code(404);
+        $requested = htmlspecialchars($requestedPath, ENT_QUOTES, 'UTF-8');
+        $viewFile = dirname(__DIR__) . '/Views/errors/404.php';
+        if (is_file($viewFile)) {
+            require $viewFile;
             return;
         }
-
-        $settingModel = new Setting();
-        $shared = $this->getSharedPublicData($settingModel);
-
-        $this->render('home/page', [
-            'title' => $page['title'] . ' - ' . $shared['companyName'],
-            'metaDescription' => mb_substr(trim(strip_tags((string) $page['content'])), 0, 160, 'UTF-8'),
-            'pageTitle' => $page['title'],
-            'content' => $page['content'],
-            'whatsappUrl' => $shared['whatsappUrl'],
-            'contactEmail' => $shared['contactEmail'],
-            'contactPhone' => $shared['contactPhone'],
-        ]);
-    }
-
-    /**
-     * Página de listagem de matérias.
-     */
-    public function materias(): void
-    {
-        $settingModel = new Setting();
-        $shared = $this->getSharedPublicData($settingModel);
-
-        $articleModel = new Article();
-        $articles = $articleModel->getPublished(100);
-
-        $this->render('home/materias', [
-            'title' => 'Matérias - ' . $shared['companyName'],
-            'metaDescription' => 'Confira todas as matérias, artigos técnicos e novidades publicados pela ' . $shared['companyName'] . '.',
-            'articles' => $articles,
-            'whatsappUrl' => $shared['whatsappUrl'],
-            'contactEmail' => $shared['contactEmail'],
-            'contactPhone' => $shared['contactPhone'],
-        ]);
-    }
-
-    /**
-     * Exibe a leitura completa de um artigo.
-     */
-    public function artigo(): void
-    {
-        $slug = Security::sanitizeText($_GET['slug'] ?? '', 200);
-        if ($slug === '') {
-            $this->redirect('/materias');
-        }
-
-        $articleModel = new Article();
-        $article = $articleModel->findBySlug($slug);
-
-        if (!$article) {
-            http_response_code(404);
-            $this->render('errors/404');
-            return;
-        }
-
-        $settingModel = new Setting();
-        $shared = $this->getSharedPublicData($settingModel);
-
-        $this->render('home/article', [
-            'title' => $article['title'] . ' - ' . $shared['companyName'],
-            'metaDescription' => mb_substr(trim(strip_tags((string) $article['content'])), 0, 160, 'UTF-8'),
-            'ogType' => 'article',
-            'article' => $article,
-            'whatsappUrl' => $shared['whatsappUrl'],
-            'contactEmail' => $shared['contactEmail'],
-            'contactPhone' => $shared['contactPhone'],
-        ]);
+        echo '404 - Página não encontrada.';
     }
 }

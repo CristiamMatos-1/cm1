@@ -13,7 +13,7 @@ while IFS= read -r -d '' file; do
     if ! php -l "$file" >/dev/null; then
         ERRORS=$((ERRORS + 1))
     fi
-done < <(find Config Controllers Core Models Public Views tests -type f -name '*.php' -print0)
+done < <(find index.php Config Controllers Core Models Public Views tests -type f -name '*.php' -print0)
 echo "  -> Sintaxe PHP validada."
 
 echo "[2/4] Verificando regras estáticas de segurança e depreciações..."
@@ -23,12 +23,13 @@ FORBIDDEN_PATTERNS=(
     'COLOQUE_SUA_API_KEY_AQUI'
     'COLOQUE_SEU_ACCESS_TOKEN_AQUI'
     'SenhaConinfoms'
+    'admin123'
     'var_dump('
 )
 for pattern in "${FORBIDDEN_PATTERNS[@]}"; do
-    if grep -rn --include='*.php' "$pattern" Config Controllers Core Models Public Views >/dev/null 2>&1; then
+    if grep -rn --include='*.php' "$pattern" index.php Config Controllers Core Models Public Views >/dev/null 2>&1; then
         echo "  [ERRO] Padrão proibido encontrado: $pattern"
-        grep -rn --include='*.php' "$pattern" Config Controllers Core Models Public Views
+        grep -rn --include='*.php' "$pattern" index.php Config Controllers Core Models Public Views
         ERRORS=$((ERRORS + 1))
     fi
 done

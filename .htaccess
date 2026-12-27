@@ -4,13 +4,14 @@
 # ==============================================================================
 
 Options -Indexes
+DirectoryIndex Public/index.php index.php
 
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
     # Bloqueia acesso direto a arquivos ocultos e diretórios internos sensíveis
     RewriteRule ^(\.env|\.git|\.htaccess|\.cpanel\.yml|composer\.(json|lock)|php-error\.log|error_log) - [F,L,NC]
-    RewriteRule ^(Config|Controllers|Core|Models|Views|sessions|docs|scripts|tests)(/.*)?$ - [F,L,NC]
+    RewriteRule ^(Config|Controllers|Core|Models|Views|sessions|storage|database|docs|scripts|tests)(/.*)?$ - [F,L,NC]
 
     # Permite servir arquivos estáticos existentes dentro de Public/
     RewriteCond %{REQUEST_URI} ^(.*/)?Public/ [NC]
@@ -26,6 +27,10 @@ Options -Indexes
     RewriteRule ^$ Public/index.php [L,QSA]
 </IfModule>
 
+<FilesMatch "^(\.env|\.cpanel\.yml|\.git)">
+    Require all denied
+</FilesMatch>
+
 # Cabeçalhos HTTP de segurança
 <IfModule mod_headers.c>
     Header always set X-Content-Type-Options "nosniff"
@@ -37,7 +42,7 @@ Options -Indexes
 
 # Compressão GZIP para assets textuais
 <IfModule mod_deflate.c>
-    AddOutputFilterByType DEFLATE text/html text/plain text/css application/javascript application/json image/svg+xml
+    AddOutputFilterByType DEFLATE text/html text/plain text/css application/javascript application/json image/svg+xml application/xml text/xml
 </IfModule>
 
 # Cache de navegador para assets estáticos

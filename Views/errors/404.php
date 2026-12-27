@@ -1,24 +1,33 @@
 <?php
-use Core\Security;
-use Core\Url;
-
-$title = 'Página não encontrada (404)';
-require dirname(__DIR__) . '/layout/header.php';
+http_response_code(404);
 ?>
-
-<section class="app-surface-page py-20">
-    <div class="max-w-xl mx-auto px-4 text-center">
-        <div class="app-card rounded-xl p-10">
-            <div class="text-6xl font-extrabold app-link mb-3">404</div>
-            <h1 class="text-2xl font-bold app-text-primary mb-3">Página não encontrada</h1>
-            <p class="app-text-secondary mb-8">
-                O endereço solicitado não existe ou foi movido. Utilize o botão abaixo para retornar à página inicial.
-            </p>
-            <a href="<?= Security::e(Url::to('/')) ?>" class="app-btn-primary inline-flex items-center gap-2 px-6 py-3 rounded-md font-semibold shadow-sm">
-                <i class="fa-solid fa-house" aria-hidden="true"></i> Voltar para o Início
-            </a>
-        </div>
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Página não encontrada</title>
+    <?php require dirname(__DIR__) . '/layout/theme_head.php'; ?>
+</head>
+<body class="app-body min-h-screen flex items-center justify-center p-6 antialiased relative">
+    <div class="fixed top-4 right-4 z-20">
+        <button type="button" data-theme-toggle class="app-theme-toggle" aria-pressed="false" aria-label="Alternar para modo escuro" title="Alternar para modo escuro">
+            <i data-theme-icon="moon" class="fa-solid fa-moon" aria-hidden="true"></i>
+            <i data-theme-icon="sun" class="fa-solid fa-sun hidden text-amber-400" aria-hidden="true"></i>
+            <span data-theme-label>Escuro</span>
+        </button>
     </div>
-</section>
 
-<?php require dirname(__DIR__) . '/layout/footer.php'; ?>
+    <main class="max-w-lg w-full text-center app-card shadow-lg rounded-xl p-8 sm:p-10">
+        <p class="text-sm font-semibold app-link uppercase tracking-wide">Erro 404</p>
+        <h1 class="mt-2 text-3xl font-bold app-text-primary">Página não encontrada</h1>
+        <p class="mt-3 app-text-secondary">A URL solicitada não corresponde a nenhuma rota do site.</p>
+        <?php if (!empty($requested)): ?>
+            <p class="mt-2 text-xs app-text-muted">URI: <?= $requested ?></p>
+        <?php endif; ?>
+        <a href="<?= htmlspecialchars(\Config\App::url(), ENT_QUOTES, 'UTF-8') ?>" class="app-btn-primary inline-flex items-center gap-2 mt-6 px-5 py-2.5 rounded-md font-medium">
+            <i class="fa-solid fa-house" aria-hidden="true"></i> Ir para a página inicial
+        </a>
+    </main>
+</body>
+</html>

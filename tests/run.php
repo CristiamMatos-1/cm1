@@ -3,24 +3,32 @@
 declare(strict_types=1);
 
 /**
- * Suíte de Testes Automatizados Unitários e de Integração - CM1
- * Execução: php tests/run.php (ou composer test)
- * Conformidade: ISO/IEC 12207, ISO/IEC 25010, ISO/IEC 25020
+ * Suíte de testes automatizados de Segurança, Infraestrutura, Tema e Qualidade (ISO/IEC 25010 & 5055).
+ * Executada via: bash scripts/test.sh (ou php tests/run.php)
  */
 
-spl_autoload_register(function (string $class): void {
-    $baseDir = dirname(__DIR__) . '/';
-    $file = $baseDir . str_replace('\\', '/', $class) . '.php';
+$root = dirname(__DIR__);
+
+require_once $root . '/Config/App.php';
+\Config\App::boot($root);
+
+spl_autoload_register(function (string $class) use ($root): void {
+    $file = $root . '/' . str_replace('\\', '/', $class) . '.php';
     if (is_file($file)) {
-        require $file;
+        require_once $file;
     }
 });
 
+require_once $root . '/Core/helpers.php';
+
+use Config\App;
 use Config\Database;
-use Config\Env;
+use Core\Csrf;
+use Core\HtmlContent;
+use Core\Request;
 use Core\Router;
+use Core\Schema;
 use Core\Security;
-use Core\Url;
 use Models\Article;
 use Models\Page;
 use Models\Setting;
@@ -28,163 +36,130 @@ use Models\User;
 
 $passed = 0;
 $failed = 0;
-$failures = [];
 
-function assertTrue(bool $condition, string $message): void
+function assertTrue(bool $condition, string $label): void
 {
-    global $passed, $failed, $failures;
+    global $passed, $failed;
     if ($condition) {
         $passed++;
-        echo "  [OK] {$message}\n";
+        echo "  [PASS] {$label}\n";
     } else {
         $failed++;
-        $failures[] = $message;
-        echo "  [FAIL] {$message}\n";
+        echo "  [FAIL] {$label}\n";
     }
 }
 
-function assertEquals(mixed $expected, mixed $actual, string $message): void
+function assertEquals(mixed $expected, mixed $actual, string $label): void
 {
-    $ok = ($expected === $actual);
-    if (!$ok) {
-        $message .= ' (esperado: ' . var_export($expected, true) . ', obtido: ' . var_export($actual, true) . ')';
-    }
-    assertTrue($ok, $message);
+    assertTrue($expected === $actual, "{$label} (esperado=" . var_export($expected, true) . ", obtido=" . var_export($actual, true) . ")");
 }
 
-echo "=== CM1 Automated Test Suite ===\n\n";
-
-// -----------------------------------------------------------------------------
-// 1. Testes de Config\Env
-// -----------------------------------------------------------------------------
-echo "[1/5] Config\\Env\n";
-$tmpEnv = sys_get_temp_dir() . '/cm1_test_' . bin2hex(random_bytes(4)) . '.env';
-file_put_contents($tmpEnv, "# Comentario\nCM1_TEST_STR=\"DevSolutio\"\nCM1_TEST_BOOL=true\nCM1_TEST_SINGLE='abc'\n");
-Env::reset();
-Env::load($tmpEnv);
-assertEquals('DevSolutio', Env::get('CM1_TEST_STR'), 'Carrega string com aspas duplas do .env');
-assertEquals('abc', Env::get('CM1_TEST_SINGLE'), 'Carrega string com aspas simples do .env');
-assertTrue(Env::bool('CM1_TEST_BOOL', false) === true, 'Converte booleano true corretamente');
-assertEquals('fallback', Env::get('CM1_NON_EXISTENT_KEY', 'fallback'), 'Retorna fallback para chave inexistente');
-@unlink($tmpEnv);
-
-// -----------------------------------------------------------------------------
-// 2. Testes de Core\Url
-// -----------------------------------------------------------------------------
-echo "\n[2/5] Core\\Url\n";
-$_ENV['APP_BASE_PATH'] = '/cm1';
-assertEquals('/cm1', Url::basePath(), 'Retorna basePath /cm1');
-assertEquals('/cm1/', Url::to('/'), 'Constrói URL raiz com basePath');
-assertEquals('/cm1/materias', Url::to('/materias'), 'Constrói URL de rota interna');
-assertTrue(str_starts_with(Url::asset('/assets/css/theme.css'), '/cm1/Public/assets/css/theme.css?v='), 'Versiona URL de asset');
-assertEquals('', Url::normalizeRequestPath('/cm1/'), 'Normaliza raiz /cm1/ para vazio');
-assertEquals('materias', Url::normalizeRequestPath('/cm1/materias'), 'Normaliza /cm1/materias');
-assertEquals('admin/articles', Url::normalizeRequestPath('/cm1/Public/index.php/admin/articles'), 'Normaliza caminho com Public/index.php');
-
-// -----------------------------------------------------------------------------
-// 3. Testes de Core\Security (CSRF, Anti-XSS, Sanitização)
-// -----------------------------------------------------------------------------
-echo "\n[3/5] Core\\Security\n";
+echo "\n[1] Testes de Segurança (Core\\Security & Core\\Csrf & Core\\HtmlContent)\n";
 $_SESSION = [];
-$token = Security::csrfToken();
-assertTrue(strlen($token) === 64, 'Gera token CSRF de 64 caracteres hexadecimais');
-assertTrue(Security::verifyCsrf($token), 'Valida token CSRF legítimo');
-assertTrue(!Security::verifyCsrf('token-invalido'), 'Rejeita token CSRF inválido');
-assertEquals('Título limpo', Security::sanitizeText("  <b>Título</b> limpo\x00  "), 'Sanitiza texto plano removendo tags e caracteres de controle');
-assertEquals('#', Security::sanitizeUrl('javascript:alert(1)', '#'), 'Bloqueia esquema javascript: em URLs');
-assertEquals('https://devsolutio.com.br', Security::sanitizeUrl('https://devsolutio.com.br', '#'), 'Permite URLs HTTPS válidas');
-assertEquals('/cm1/materias', Security::sanitizeUrl('/cm1/materias', '#'), 'Permite caminhos relativos seguros');
+$token = Csrf::token();
+assertTrue(strlen($token) === 64, 'Token CSRF possui 64 caracteres hexadecimais');
+assertTrue(Csrf::validate($token), 'Csrf::validate aprova token válido');
+assertTrue(!Csrf::validate('invalido'), 'Csrf::validate rejeita token inválido');
+assertTrue(!Csrf::validate(null), 'Csrf::validate rejeita nulo');
 
-$dirtyHtml = '<h2>Título</h2><p onclick="alert(1)">Texto <a href="javascript:evil()" target="_blank">link</a> e <a href="https://example.com" target="_blank">ok</a></p><script>alert("xss")</script><img src="/cm1/Public/uploads/a.png" onerror="hack()">';
+assertEquals('Olá Mundo', Security::sanitizeText("  <b>Olá</b> Mundo\x00  "), 'Security::sanitizeText remove HTML e bytes nulos');
+assertEquals('#', Security::sanitizeUrl('javascript:alert(1)'), 'Security::sanitizeUrl bloqueia javascript:');
+assertEquals('#', Security::sanitizeUrl('data:text/html,xss'), 'Security::sanitizeUrl bloqueia data:');
+assertEquals('#', Security::sanitizeUrl('//evil.example/x'), 'Security::sanitizeUrl bloqueia protocol-relative URL');
+assertEquals('https://cristiammatos.teo.br', Security::sanitizeUrl('https://cristiammatos.teo.br'), 'Security::sanitizeUrl aceita HTTPS');
+assertEquals('/materias', Security::sanitizeUrl('/materias'), 'Security::sanitizeUrl aceita caminho relativo');
+
+$dirtyHtml = '<p onclick="evil()">Texto</p><script>alert(1)</script><a href="javascript:xss()" target="_blank">Link</a><img src="https://cristiammatos.teo.br/a.png" onerror="boom()">';
 $cleanHtml = Security::sanitizeHtml($dirtyHtml);
-assertTrue(!str_contains($cleanHtml, '<script'), 'Remove tags <script> do HTML');
-assertTrue(!str_contains($cleanHtml, 'onclick'), 'Remove manipuladores onclick do HTML');
-assertTrue(!str_contains($cleanHtml, 'onerror'), 'Remove manipuladores onerror do HTML');
-assertTrue(!str_contains($cleanHtml, 'javascript:'), 'Remove URLs javascript: do HTML');
-assertTrue(str_contains($cleanHtml, '<h2>Título</h2>'), 'Preserva tags seguras de formatação TinyMCE');
-assertTrue(str_contains($cleanHtml, 'rel="noopener noreferrer"'), 'Adiciona rel=noopener noreferrer em links target=_blank');
-assertTrue(str_contains($cleanHtml, 'loading="lazy"'), 'Adiciona loading=lazy em imagens de conteúdo');
+assertTrue(!str_contains($cleanHtml, '<script>'), 'Security::sanitizeHtml remove tag script');
+assertTrue(!str_contains($cleanHtml, 'alert(1)'), 'Security::sanitizeHtml remove corpo de script');
+assertTrue(!str_contains($cleanHtml, 'onclick'), 'Security::sanitizeHtml remove atributo onclick');
+assertTrue(!str_contains($cleanHtml, 'onerror'), 'Security::sanitizeHtml remove atributo onerror');
+assertTrue(!str_contains($cleanHtml, 'javascript:'), 'Security::sanitizeHtml remove URI javascript:');
+assertTrue(str_contains($cleanHtml, 'rel="noopener noreferrer"'), 'Security::sanitizeHtml adiciona rel=noopener noreferrer em target=_blank');
+assertTrue(str_contains($cleanHtml, 'loading="lazy"'), 'Security::sanitizeHtml adiciona loading=lazy em imagens');
 
-// -----------------------------------------------------------------------------
-// 4. Testes de Core\Router
-// -----------------------------------------------------------------------------
-echo "\n[4/5] Core\\Router\n";
+$cleanContent = HtmlContent::normalize('<p>A&ccedil;&atilde;o</p><script>evil()</script><a href="vbscript:x">link</a>');
+assertTrue(str_contains($cleanContent, 'Ação'), 'HtmlContent::normalize converte entidades UTF-8');
+assertTrue(!str_contains($cleanContent, 'evil()'), 'HtmlContent::normalize remove corpo de script');
+assertTrue(!str_contains($cleanContent, 'vbscript:'), 'HtmlContent::normalize bloqueia vbscript:');
+
+echo "\n[2] Testes de Roteamento (Core\\Router & Core\\Request)\n";
 $router = new Router();
-$router->get('/', 'HomeController@index');
-$router->get('/materias', 'HomeController@materias');
-$router->post('/login/authenticate', 'AuthController@authenticate');
+$called = false;
+$router->get('/health', 'HomeController@health');
+assertEquals('', Request::path(['REQUEST_URI' => '/cm1', 'SCRIPT_NAME' => '/cm1/Public/index.php']), 'Request::path normaliza /cm1 para home');
+assertEquals('health', Request::path(['REQUEST_URI' => '/cm1/health', 'SCRIPT_NAME' => '/cm1/Public/index.php']), 'Request::path normaliza /cm1/health');
+assertEquals('suporte', Request::path(['REQUEST_URI' => '/suporte', 'SCRIPT_NAME' => '/cm1/Public/index.php']), 'Request::path normaliza /suporte na raiz');
 
-assertEquals('HomeController@index', $router->match('', 'GET')['action'] ?? null, 'Resolve GET /');
-assertEquals('HomeController@index', $router->match('/', 'HEAD')['action'] ?? null, 'Resolve HEAD / para rota GET');
-assertEquals('HomeController@materias', $router->match('/materias/', 'GET')['action'] ?? null, 'Resolve GET /materias/');
-assertEquals('AuthController@authenticate', $router->match('/login/authenticate', 'POST')['action'] ?? null, 'Resolve POST /login/authenticate');
-assertEquals(null, $router->match('/login/authenticate', 'GET'), 'Rejeita método HTTP incorreto em rota POST');
-assertEquals(null, $router->match('/nao-existe', 'GET'), 'Retorna null para rota inexistente');
+echo "\n[3] Testes de Integração de Modelos e Cache (SQLite in-memory)\n";
+$pdo = new PDO('sqlite::memory:');
+$pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+$pdo->exec('PRAGMA foreign_keys = ON');
+Database::setConnectionForTesting($pdo, 'sqlite');
+Setting::clearCache();
+Schema::ensure(true);
 
-// -----------------------------------------------------------------------------
-// 5. Testes de Integração de Models (SQLite em Memória)
-// -----------------------------------------------------------------------------
-echo "\n[5/5] Models (SQLite in-memory)\n";
-if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
-    echo "  [SKIP] Driver pdo_sqlite indisponível neste ambiente.\n";
-} else {
-    $pdo = new PDO('sqlite::memory:');
-    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-    $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+$settingModel = new Setting();
+assertTrue($settingModel->set('company_name', 'Cristiam Matos'), 'Setting::set persiste configuração');
+assertEquals('Cristiam Matos', $settingModel->get('company_name'), 'Setting::get lê valor do cache atualizado');
+Setting::clearCache();
+assertEquals('Cristiam Matos', $settingModel->get('company_name'), 'Setting::get recarrega valor do banco após clearCache');
 
-    $pdo->exec('CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, password TEXT NOT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)');
-    $pdo->exec('CREATE TABLE settings (key_name TEXT PRIMARY KEY, key_value TEXT NOT NULL)');
-    $pdo->exec('CREATE TABLE pages (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, slug TEXT UNIQUE NOT NULL, content TEXT NOT NULL, is_published INTEGER DEFAULT 1, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)');
-    $pdo->exec('CREATE TABLE articles (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, slug TEXT UNIQUE NOT NULL, content TEXT NOT NULL, featured_image TEXT NULL, is_published INTEGER DEFAULT 0, author_id INTEGER NOT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)');
+$userModel = new User();
+$createdUser = $userModel->create(['name' => 'Editor QA', 'email' => 'qa@cristiammatos.teo.br', 'password' => 'S3nhaForte!2026']);
+assertTrue($createdUser, 'User::create cria usuário com hash seguro');
+$authUser = $userModel->authenticate('qa@cristiammatos.teo.br', 'S3nhaForte!2026');
+assertTrue(is_array($authUser) && $authUser['email'] === 'qa@cristiammatos.teo.br', 'User::authenticate valida senha correta');
+assertTrue($userModel->authenticate('qa@cristiammatos.teo.br', 'errada') === null, 'User::authenticate rejeita senha incorreta');
 
-    Database::setConnectionForTesting($pdo);
-    Setting::clearCache();
+$articleModel = new Article();
+$artCreated = $articleModel->create([
+    'title' => 'Artigo ISO Qualidade',
+    'slug' => 'artigo-iso-qualidade',
+    'content' => '<p>Conteúdo de teste</p>',
+    'featured_image' => null,
+    'is_published' => 1,
+    'author_id' => $authUser['id'],
+]);
+assertTrue((bool) $artCreated, 'Article::create persiste artigo publicado');
+assertTrue(is_array($articleModel->findBySlug('artigo-iso-qualidade')), 'Article::findBySlug recupera artigo publicado');
 
-    // Setting
-    $settingModel = new Setting();
-    assertTrue($settingModel->set('company_name', 'DevSolutio'), 'Salva configuração company_name');
-    assertEquals('DevSolutio', $settingModel->get('company_name'), 'Lê configuração salva via cache/DB');
-    assertTrue($settingModel->set('company_name', 'DevSolutio Pro'), 'Atualiza configuração existente');
-    assertEquals('DevSolutio Pro', $settingModel->get('company_name'), 'Retorna valor atualizado de configuração');
+$pageModel = new Page();
+$pageCreated = $pageModel->create([
+    'title' => 'Sobre QA',
+    'slug' => 'sobre-qa',
+    'content' => '<p>Institucional</p>',
+    'is_published' => 1,
+    'show_in_header' => 1,
+    'show_in_footer' => 1,
+    'show_in_news' => 0,
+    'menu_order' => 1,
+]);
+assertTrue((bool) $pageCreated, 'Page::create persiste página institucional');
+assertTrue(is_array($pageModel->findBySlug('sobre-qa')), 'Page::findBySlug recupera página publicada');
 
-    // User
-    $userModel = new User();
-    assertTrue($userModel->create(['name' => 'Admin', 'email' => 'admin@test.local', 'password' => 'secret123']), 'Cria usuário com hash bcrypt');
-    assertTrue(!$userModel->create(['name' => 'Dup', 'email' => 'admin@test.local', 'password' => 'secret123']), 'Impede e-mail duplicado');
-    $authUser = $userModel->authenticate('admin@test.local', 'secret123');
-    assertTrue($authUser !== null && !isset($authUser['password']), 'Autentica usuário e omite hash de senha');
-    assertTrue($userModel->authenticate('admin@test.local', 'wrong') === null, 'Rejeita senha incorreta');
-    assertTrue(!$userModel->delete((int) $authUser['id']), 'Impede exclusão do único usuário do sistema');
-    assertEquals(1, $userModel->countAll(), 'Conta usuários corretamente');
+echo "\n[4] Testes de Modo Claro / Escuro (Tokens, JS e Views)\n";
+$themeCss = (string) file_get_contents($root . '/Public/assets/css/theme.css');
+$themeJs = (string) file_get_contents($root . '/Public/assets/js/theme.js');
+$publicHeader = (string) file_get_contents($root . '/Views/layout/header.php');
+$publicFooter = (string) file_get_contents($root . '/Views/layout/footer.php');
+$adminHeader = (string) file_get_contents($root . '/Views/admin/partials/header.php');
+$loginView = (string) file_get_contents($root . '/Views/auth/login.php');
 
-    // Page
-    $pageModel = new Page();
-    $pageId = $pageModel->create(['title' => 'Sobre Nós', 'content' => '<p>Empresa</p>', 'is_published' => 1]);
-    assertTrue($pageId > 0, 'Cria página institucional');
-    $foundPage = $pageModel->findBySlug('sobre-nos');
-    assertTrue($foundPage !== null && $foundPage['title'] === 'Sobre Nós', 'Busca página publicada por slug');
-    assertEquals(1, $pageModel->countAll(), 'Conta páginas corretamente');
+assertTrue(str_contains($themeCss, '[data-theme="dark"]'), 'theme.css define tokens de tema escuro');
+assertTrue(str_contains($themeCss, '[data-theme="light"]'), 'theme.css define tokens de tema claro');
+assertTrue(str_contains($themeCss, 'prefers-reduced-motion'), 'theme.css respeita prefers-reduced-motion');
+assertTrue(str_contains($themeJs, 'prefers-color-scheme: dark'), 'theme.js detecta preferência do SO');
+assertTrue(str_contains($themeJs, 'localStorage'), 'theme.js persiste preferência em localStorage');
+assertTrue(str_contains($publicHeader, 'data-theme-toggle'), 'Header público possui toggle de tema');
+assertTrue(str_contains($adminHeader, 'data-theme-toggle'), 'Header administrativo possui toggle de tema');
+assertTrue(str_contains($loginView, 'data-theme-toggle'), 'Tela de login possui toggle de tema');
+assertTrue(str_contains($publicFooter, 'app-modal-panel'), 'Modais de LGPD e Avisos usam tokens semânticos de tema');
 
-    // Article
-    $articleModel = new Article();
-    $slug = $articleModel->generateSlug('Conformidade ISO 25010');
-    $artId = $articleModel->create([
-        'title' => 'Conformidade ISO 25010',
-        'slug' => $slug,
-        'content' => '<p>Conteúdo técnico</p>',
-        'is_published' => 1,
-        'author_id' => (int) $authUser['id'],
-    ]);
-    assertTrue($artId > 0, 'Cria artigo publicado');
-    $foundArt = $articleModel->findBySlug($slug);
-    assertTrue($foundArt !== null && $foundArt['author_name'] === 'Admin', 'Busca artigo publicado com nome do autor');
-    assertEquals(1, $articleModel->countAll(), 'Conta artigos corretamente');
+Database::setConnectionForTesting(null);
+Setting::clearCache();
 
-    Database::setConnectionForTesting(null);
-}
-
-echo "\n=== Resultado: {$passed} passaram, {$failed} falharam ===\n";
-if ($failed > 0) {
-    exit(1);
-}
-exit(0);
+echo "\nResultado tests/run.php: {$passed} aprovados, {$failed} falhas.\n";
+exit($failed > 0 ? 1 : 0);

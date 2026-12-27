@@ -1,36 +1,35 @@
 <?php
 
-declare(strict_types=1);
-
 namespace Controllers;
 
-use Core\Controller;
+use Core\Auth;
 use Models\Article;
 use Models\Page;
 use Models\User;
+use Throwable;
 
-class AdminController extends Controller
+class AdminController extends BaseAdminController
 {
-    public function __construct()
-    {
-        $this->requireAuth();
-    }
-
-    /**
-     * Dashboard Principal do Admin com métricas reais do banco de dados.
-     */
     public function index(): void
     {
-        $stats = [
-            'articles' => (new Article())->countAll(),
-            'pages' => (new Page())->countAll(),
-            'users' => (new User())->countAll(),
-        ];
+        $articleCount = 0;
+        $pageCount = 0;
+        $userCount = 0;
+
+        try {
+            $articleCount = (new Article())->countAll();
+            $pageCount = count((new Page())->getAll());
+            $userCount = (new User())->count();
+        } catch (Throwable $e) {
+            error_log('Dashboard stats: ' . $e->getMessage());
+        }
 
         $this->render('admin/dashboard', [
             'title' => 'Dashboard - Admin',
-            'user_name' => $_SESSION['user_name'] ?? 'Administrador',
-            'stats' => $stats,
+            'user_name' => Auth::name(),
+            'articleCount' => $articleCount,
+            'pageCount' => $pageCount,
+            'userCount' => $userCount,
         ]);
     }
 }
