@@ -46,14 +46,16 @@ check_status "/Public/assets/css/theme.css" "200"
 check_status "/Public/assets/js/theme.js" "200"
 check_status "/rota-inexistente-smoke-check" "404"
 
-# Arquivos internos não podem ser expostos (403 ou 404)
-ENV_CODE="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "${BASE_URL}/.env")"
-if [ "$ENV_CODE" = "403" ] || [ "$ENV_CODE" = "404" ]; then
+# Arquivos internos não podem ser expostos (403 .htaccess, 404 ou 406 ModSecurity WAF)
+ENV_TMP="$(mktemp)"
+ENV_CODE="$(curl -sS -o "$ENV_TMP" -w '%{http_code}' --max-time 15 "${BASE_URL}/.env")"
+if { [ "$ENV_CODE" = "403" ] || [ "$ENV_CODE" = "404" ] || [ "$ENV_CODE" = "406" ]; } && ! grep -qE '^(DB_PASS|DB_NAME|DB_USER)=' "$ENV_TMP"; then
     echo "  [OK]   /.env bloqueado (HTTP ${ENV_CODE})"
 else
-    echo "  [FAIL] /.env acessível (HTTP ${ENV_CODE})"
+    echo "  [FAIL] /.env acessível ou vazando conteúdo (HTTP ${ENV_CODE})"
     FAILS=$((FAILS + 1))
 fi
+rm -f "$ENV_TMP"
 
 check_contains "/" "data-theme-toggle" "botão de alternância de tema"
 check_contains "/" "theme.css" "folha de tokens semânticos"
